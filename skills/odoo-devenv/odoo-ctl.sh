@@ -1,16 +1,18 @@
 #!/bin/bash
 # odoo-ctl.sh - lifecycle helper for Odoo worktree stacks in Paseo ADE
-# Usage: ./.agents/skills/odoo-devenv/odoo-ctl.sh setup <13|13.0|...|20|20.0>
-#        ./.agents/skills/odoo-devenv/odoo-ctl.sh start|stop|down|restart|status|init|reset|logs|dbname
-#        ./.agents/skills/odoo-devenv/odoo-ctl.sh install <modules>|upgrade <modules>|update-list
-# Run from the worktree root; the script selects the active worktree configuration.
+# Usage: odoo-ctl.sh setup <13|13.0|...|20|20.0>
+#        odoo-ctl.sh start|stop|down|restart|status|init|reset|logs|dbname
+#        odoo-ctl.sh install <modules>|upgrade <modules>|update-list
+# Run from inside the target worktree; the script selects the caller's worktree.
 # The database name is the normalized worktree name (matching the branch slug), e.g. odoo-community-00013.
 set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)" || {
-  echo "ERROR: cannot find the active Git worktree root" >&2
+HELPER="$SCRIPT_DIR/odoo-ctl.sh"
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+  echo "ERROR: cannot find a Git worktree root from the current working directory" >&2
   exit 1
 }
+ROOT="$(cd "$ROOT" && pwd -P)"
 cd "$ROOT"
 
 host_project_path_for_root() {
@@ -205,7 +207,7 @@ setup_template() {
   template_dir="$SCRIPT_DIR/templates/$major"
   for file in "${files[@]}"; do
     if [ ! -f "$template_dir/$file" ]; then
-      echo "ERROR: template file is missing: .agents/skills/odoo-devenv/templates/$major/$file" >&2
+      echo "ERROR: template file is missing: $SCRIPT_DIR/templates/$major/$file" >&2
       return 1
     fi
   done
@@ -261,7 +263,7 @@ setup_template() {
 
 if [ "${1:-}" = "setup" ]; then
   if [ "$#" -ne 2 ]; then
-    echo "Usage: ./.agents/skills/odoo-devenv/odoo-ctl.sh setup <13|13.0|...|20|20.0>" >&2
+    echo "Usage: $HELPER setup <13|13.0|...|20|20.0>" >&2
     exit 1
   fi
   setup_template "$2"
@@ -362,14 +364,14 @@ case "$1" in
     echo "INIT OK -> $URL"
     banner
     ;;
-  install)  # install addons: ./.agents/skills/odoo-devenv/odoo-ctl.sh install module1,module2
-    [ -z "$2" ] && { echo "Usage: ./.agents/skills/odoo-devenv/odoo-ctl.sh install <module1,module2,...>"; exit 1; }
+  install)  # install addons: odoo-ctl.sh install module1,module2
+    [ -z "$2" ] && { echo "Usage: $HELPER install <module1,module2,...>"; exit 1; }
     odoo_cli -i "$2" --stop-after-init
     docker compose $ENV up -d
     echo "INSTALLED '$2' -> $URL"
     ;;
-  upgrade)  # upgrade addons: ./.agents/skills/odoo-devenv/odoo-ctl.sh upgrade module1,module2  |  upgrade all
-    [ -z "$2" ] && { echo "Usage: ./.agents/skills/odoo-devenv/odoo-ctl.sh upgrade <module1,module2,...|all>"; exit 1; }
+  upgrade)  # upgrade addons: odoo-ctl.sh upgrade module1,module2  |  upgrade all
+    [ -z "$2" ] && { echo "Usage: $HELPER upgrade <module1,module2,...|all>"; exit 1; }
     [ "$2" = "all" ] && MODS="all" || MODS="$2"
     odoo_cli -u "$MODS" --stop-after-init
     docker compose $ENV up -d
@@ -382,17 +384,17 @@ case "$1" in
     ;;
   reset)  # Delete the database and volume, then initialize from scratch.
     docker compose $ENV down -v
-    "$0" init
+    "$HELPER" init
     ;;
   logs)
     docker compose $ENV logs -f --tail=100 odoo
     ;;
   *)
-    echo "Usage: ./.agents/skills/odoo-devenv/odoo-ctl.sh setup <13|13.0|...|20|20.0>"
-    echo "       ./.agents/skills/odoo-devenv/odoo-ctl.sh start|stop|down|restart|status|init|reset|logs|dbname"
-    echo "       ./.agents/skills/odoo-devenv/odoo-ctl.sh install <module1,module2>   # install addons"
-    echo "       ./.agents/skills/odoo-devenv/odoo-ctl.sh upgrade <module1,module2|all>  # upgrade addons"
-    echo "       ./.agents/skills/odoo-devenv/odoo-ctl.sh update-list                 # refresh the Apps list"
+    echo "Usage: $HELPER setup <13|13.0|...|20|20.0>"
+    echo "       $HELPER start|stop|down|restart|status|init|reset|logs|dbname"
+    echo "       $HELPER install <module1,module2>   # install addons"
+    echo "       $HELPER upgrade <module1,module2|all>  # upgrade addons"
+    echo "       $HELPER update-list                 # refresh the Apps list"
     echo "  URL: $URL | db: $DB_NAME"
     ;;
 esac

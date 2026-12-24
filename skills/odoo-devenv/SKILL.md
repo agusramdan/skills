@@ -5,11 +5,11 @@ description: Scaffold Odoo 13–20 worktree files and manage the current worktre
 
 # Odoo Worktree Development Environment
 
-Use this skill to manage the Odoo development stack belonging to the active Git worktree. Invoke it as `$odoo-devenv <command> [parameters...]`; the skill runs the canonical helper stored beside this file.
+Use this skill to manage the Odoo development stack belonging to the active Git worktree. Invoke it as `$odoo-devenv <command> [parameters...]`; the skill runs the helper stored beside its installed `SKILL.md`. The helper and templates can live in the global skill installation, separate from the target worktree. It resolves the worktree root from the caller's current working directory with `git rev-parse --show-toplevel`.
 
 ## Before running a command
 
-1. Identify the active worktree root. The script derives the database name from the root directory name, so confirm that the working directory is the intended worktree.
+1. Resolve the active worktree root by running `git rev-parse --show-toplevel` from the task's current working directory. Use that returned path as the project root and confirm it is the intended worktree before any command that writes files or changes services. If Git cannot find a worktree from the current directory, stop and report that; do not guess from the skill's location or a folder name. The helper performs the same lookup and stops if it fails.
 2. For `setup <version>`, use the matching bundle under `templates/<major>/`. Setup accepts `13`, `13.0`, through `20`, `20.0`; only Odoo 16 is validated against this repository. Other versions receive a scaffold only.
 3. `setup` writes only `Dockerfile`, `compose.yaml`, `odoo.conf`, `requirements.txt`, and `.env.compose` at the active worktree root. It generates worktree-specific stack and alias names, allocates an IP and port pair from local reservations, and maps the worktree path through `findmnt` when available. It may inspect the `paseo_default` Docker network but never starts Docker services or initializes Odoo. If any target exists, the helper lists its filename and asks one `Overwrite all? [y/N]` question. Do not answer yes without the user's explicit approval; no, empty input, EOF, or non-interactive use must leave every target unchanged.
 4. After setup, review the generated values in `.env.compose`. The helper creates this file with mode `0600`. Never print credentials or copy them into chat.
@@ -21,18 +21,20 @@ The setup steps and required values are documented in [`references/worktree-guid
 
 Treat the first token after the skill name as the CLI command and pass only parameters supported by that command. Preserve argument boundaries; for `setup`, pass one version token, and for `install` and `upgrade`, pass the comma-separated addon list as one argument.
 
-The canonical CLI path from the worktree root is:
+For the standard global `.agents` installation, invoke the helper from anywhere inside the target worktree with:
 
 ```bash
-./.agents/skills/odoo-devenv/odoo-ctl.sh status
+~/.agents/skills/odoo-devenv/odoo-ctl.sh status
 ```
+
+If this skill is installed in another global location, use the sibling `odoo-ctl.sh` from that installation. Keep the shell's current directory inside the intended worktree; the helper selects the target from that directory.
 
 Run the helper directly through its Bash shebang or prefix the command with `bash`. Do not invoke it with `sh`; the helper uses Bash array syntax.
 
 Run the helper for stack operations so it consistently selects the current worktree's Compose environment and database. Do not use the removed root or `.paseo/` helper paths, and do not replace it with hand-written Compose commands.
 
 ```bash
-./.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
+~/.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
 ```
 
 ## Commands
@@ -56,8 +58,8 @@ Run the helper for stack operations so it consistently selects the current workt
 Examples:
 
 ```bash
-./.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
-./.agents/skills/odoo-devenv/odoo-ctl.sh upgrade addon_one
+~/.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
+~/.agents/skills/odoo-devenv/odoo-ctl.sh upgrade addon_one
 ```
 
 ## Impact and ambiguity

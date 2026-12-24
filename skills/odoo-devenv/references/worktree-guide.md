@@ -32,10 +32,10 @@ $odoo-devenv setup 16
 $odoo-devenv init
 ```
 
-From a shell in the worktree root, the canonical helper path is:
+The skill and helper can be installed globally, separately from each project. From a shell inside the intended worktree, the helper resolves the project root with `git rev-parse --show-toplevel`. If the current directory is outside a Git worktree, it stops without changing files or services. For the standard global `.agents` installation, call:
 
 ```bash
-./.agents/skills/odoo-devenv/odoo-ctl.sh init
+~/.agents/skills/odoo-devenv/odoo-ctl.sh init
 ```
 
 `setup` creates `Dockerfile`, `compose.yaml`, `odoo.conf`, `requirements.txt`, and `.env.compose` in the active worktree root. It derives `STACK_NAME` and `STACK_ALIAS` from the worktree, chooses an IP and port pair not reserved by other worktree env files or listening local ports, and uses the host-side path reported by `findmnt` when available. It also checks the `paseo_default` network when Docker permits inspection. The Odoo 16 requirements file contains this repository's existing Python dependencies; the other version templates start without package entries and can be customized. The Dockerfile installs packages from this file when it contains requirements. Setup may inspect Docker network state but does not start services or initialize Odoo. Review the generated values before running another command. The helper writes `.env.compose` with mode `0600`.
@@ -76,41 +76,44 @@ done for good: $odoo-devenv down     (frees RAM, deletes database volume)
 Direct shell examples:
 
 ```bash
-./.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
-./.agents/skills/odoo-devenv/odoo-ctl.sh upgrade addon_one
+~/.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
+~/.agents/skills/odoo-devenv/odoo-ctl.sh upgrade addon_one
 ```
 
 The skill applies the impact rules in [`SKILL.md`](../SKILL.md): `down` and `reset` require an explicit request; ask which modules when an upgrade scope is unclear.
 
 ## Configuration files
 
-| File | Purpose | Tracked? |
+| File | Purpose | Location |
 |---|---|---|
-| `.agents/skills/odoo-devenv/SKILL.md` | Skill invocation, preflight, CLI behavior, and impact rules. | Yes |
-| `.agents/skills/odoo-devenv/odoo-ctl.sh` | Canonical worktree stack helper. | Yes |
-| `.agents/skills/odoo-devenv/templates/<major>/` | Version-specific Dockerfile, Compose, Odoo config, Python requirements, and private-env scaffold templates for Odoo 13–20. | Yes |
-| `.agents/skills/odoo-devenv/templates/.gitignore` | Keeps the bundled `.env.compose` templates tracked while root `.env.compose` stays ignored. | Yes |
-| `.agents/skills/odoo-devenv/references/worktree-guide.md` | This setup and operations guide. | Yes |
-| `.paseo/compose.yaml` | Parametric Odoo 16 + Postgres 15 Compose recipe. | Yes |
-| `.paseo/odoo.conf` | Odoo 16 configuration recipe. | Yes |
-| `.paseo/env.compose.example` | Example for the Paseo base stack; use `setup <version>` for a worktree scaffold. | Yes |
-| `.paseo/project.paseo.json` | Paseo worktree setup and teardown hooks. | Yes |
-| `.env.compose` | Host-specific stack values. Keep private with mode `0600`; never commit it. | No |
-| `compose.yaml`, `odoo.conf` at the worktree root | Runtime configuration used by Compose. | Yes in this repository |
+| `~/.agents/skills/odoo-devenv/SKILL.md` | Skill invocation, preflight, CLI behavior, and impact rules. | Global skill installation |
+| `~/.agents/skills/odoo-devenv/odoo-ctl.sh` | Canonical worktree stack helper. | Global skill installation |
+| `~/.agents/skills/odoo-devenv/templates/<major>/` | Version-specific Dockerfile, Compose, Odoo config, Python requirements, and private-env scaffold templates for Odoo 13–20. | Global skill installation |
+| `~/.agents/skills/odoo-devenv/templates/.gitignore` | Keeps the bundled `.env.compose` templates tracked in the skill source. | Global skill installation |
+| `~/.agents/skills/odoo-devenv/references/worktree-guide.md` | This setup and operations guide. | Global skill installation |
+| `.paseo/compose.yaml` | Parametric Odoo 16 + Postgres 15 Compose recipe. | Target worktree (tracked) |
+| `.paseo/odoo.conf` | Odoo 16 configuration recipe. | Target worktree (tracked) |
+| `.paseo/env.compose.example` | Example for the Paseo base stack; use `setup <version>` for a worktree scaffold. | Target worktree (tracked) |
+| `.paseo/project.paseo.json` | Paseo worktree setup and teardown hooks. | Target worktree (tracked) |
+| `.env.compose` | Host-specific stack values. Keep private with mode `0600`; never commit it. | Target worktree (private, untracked) |
+| `compose.yaml`, `odoo.conf` at the worktree root | Runtime configuration used by Compose. | Target worktree (tracked in this repository) |
 
-The former root and `.paseo/` `odoo-ctl.sh` entry points are removed. From a shell, call the canonical helper under `.agents/skills/odoo-devenv/`.
+The former root and `.paseo/` `odoo-ctl.sh` entry points are removed. From a shell, call the helper in the global skill installation while your current directory is inside the target worktree.
 
 ### Directory layout
 
 ```text
+Global skill installation:
+~/.agents/skills/odoo-devenv/
+├── SKILL.md
+├── odoo-ctl.sh
+├── templates/
+│   ├── .gitignore     <- tracks bundled .env.compose files
+│   └── 13/ ... 20/    <- one five-file bundle per Odoo major version
+└── references/worktree-guide.md
+
+Active Git worktree:
 worktree/
-├── .agents/skills/odoo-devenv/
-│   ├── SKILL.md
-│   ├── odoo-ctl.sh
-│   ├── templates/
-│   │   ├── .gitignore     <- tracks bundled .env.compose files
-│   │   └── 13/ ... 20/    <- one five-file bundle per Odoo major version
-│   └── references/worktree-guide.md
 ├── .env.compose           <- private, untracked, mode 0600
 ├── compose.yaml           <- root runtime configuration
 ├── odoo.conf              <- root runtime configuration
@@ -149,8 +152,8 @@ The VPS supports about 4–5 concurrent stacks, depending on available RAM.
 ## Spinning up a new worktree
 
 1. Create the worktree from your branch in the Paseo app.
-2. Bring in the skill: `git checkout <branch> -- .agents/skills/odoo-devenv`.
-3. Run `$odoo-devenv setup <version>`; use `16` for this repository's validated stack. Other supported versions are scaffolds only.
+2. Ensure the global `odoo-devenv` skill is installed and available to the agent.
+3. From inside the new worktree, run `$odoo-devenv setup <version>`; use `16` for this repository's validated stack. Other supported versions are scaffolds only.
 4. Review the automatically generated `STACK_NAME`, `STACK_ALIAS`, `PASEO_IP`, ports, and `HOST_PROJECT_PATH` in `.env.compose`. Keep the file private (`chmod 600 .env.compose`).
 5. Start the first-time database with `$odoo-devenv init`.
 
@@ -158,7 +161,7 @@ The VPS supports about 4–5 concurrent stacks, depending on available RAM.
 
 - Never push without an explicit per-instance instruction from the owner. Default to a local commit only. If wording such as “push so I can handle it” is ambiguous, the owner pushes; ask first.
 - Never push directly to organization `master` or `main`; use a separate branch and PR.
-- The reusable stack recipe and skill are tracked. `.env.compose` contains VPS-specific paths and remains untracked. Root `compose.yaml` and `odoo.conf` are tracked in this repository.
+- The reusable stack recipe and skill are bundled with the skill source and can be installed globally. `.env.compose` contains VPS-specific paths and remains untracked in the target worktree. Root `compose.yaml` and `odoo.conf` are tracked in this repository.
 
 ## Troubleshooting
 
