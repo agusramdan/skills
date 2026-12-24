@@ -1,0 +1,52 @@
+name: ${STACK_NAME:?Set STACK_NAME in .env.compose}
+
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: ${DB_USER:-odoo}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-odoo}
+      POSTGRES_DB: postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-odoo}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  odoo:
+    image: community-odoo-addons:16.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    user: odoo
+    command: ["odoo", "-c", "/etc/odoo/odoo.conf"]
+    volumes:
+      - ${HOST_PROJECT_PATH:?Set HOST_PROJECT_PATH in .env.compose}/odoo.conf:/etc/odoo/odoo.conf:ro
+      - ${HOST_PROJECT_PATH:?Set HOST_PROJECT_PATH in .env.compose}:/mnt/extra-addons:rw
+      - odoo-data:/var/lib/odoo
+    ports:
+      - "127.0.0.1:${ODOO_HTTP_PORT:?Set ODOO_HTTP_PORT in .env.compose}:8069"
+      - "127.0.0.1:${ODOO_LP_PORT:?Set ODOO_LP_PORT in .env.compose}:8072"
+    networks:
+      default:
+        aliases:
+          - "${STACK_ALIAS:?Set STACK_ALIAS in .env.compose}"
+      paseo:
+        ipv4_address: ${PASEO_IP:?Set PASEO_IP in .env.compose}
+        aliases:
+          - "${STACK_ALIAS:?Set STACK_ALIAS in .env.compose}"
+
+volumes:
+  db-data:
+  odoo-data:
+
+networks:
+  default:
+  paseo:
+    external: true
+    name: paseo_default
