@@ -5,7 +5,7 @@ description: Author, review, and approve per-addon Odoo UI acceptance specificat
 
 # Odoo Acceptance
 
-Use this skill only to author, review, and approve acceptance cases. Run cases with `odoo-testcontainers`.
+Use this skill only to author, review, and approve acceptance cases. It may be installed globally at `~/.agents/skills/odoo-acceptance`; keep its references and helper scripts with that installation. Acceptance cases belong in the target repository under the selected addon's `tests/acceptance/` directory. Resolve the target root with `git rev-parse --show-toplevel` from the task's current working directory; if Git cannot find a worktree, stop and ask for the target repository. Run cases with `odoo-testcontainers`.
 
 Each addon owns its acceptance files:
 
