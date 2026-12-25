@@ -7,6 +7,11 @@ description: Create or update evidence-based operational guides for a requested 
 
 Produce clear, source-grounded user documentation for the requested Odoo scope. In an SDLC task, supplementary user guides are optional and follow successful verification; standalone documentation requests may be handled directly. Do not treat a guide as a default PR handoff gate.
 
+## Select the working repository
+
+- Use the user's selected project workspace as the content root. When the user does not name a repository path, resolve the root from the task's current working directory with `git rev-parse --show-toplevel`.
+- Treat this skill's installation directory as instructions and reference files only. If the requested project is outside the current workspace, use its explicit path when available; otherwise ask the user to open or provide that project before writing.
+
 ## Scope and existing documentation
 
 - Follow the user's stated feature, addon, repository, language and output location. If scope is unspecified, infer the smallest useful scope from the task; do not generate repository-wide and per-addon guides together unless requested.
