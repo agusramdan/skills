@@ -120,9 +120,10 @@ def main():
     dockerfile = pathlib.Path(args.dockerfile).resolve() if args.dockerfile else None
     selenium_dockerfile = pathlib.Path(args.selenium_dockerfile).resolve() if args.selenium_dockerfile else None
     default_dockerfile = False
+    default_source = None
     if not (dockerfile or args.browser_image):
         from odoo_testcontainers.lib.dockerfile_selection import default_dockerfile as select_default
-        dockerfile, default_dockerfile, _ = select_default(
+        dockerfile, default_dockerfile, default_source = select_default(
             args.repo, args.mode, remote_browser=remote_browser, version=args.odoo_version,
         )
     doctor_options = {'mode': args.mode, 'odoo_image': args.browser_image,
@@ -158,11 +159,11 @@ def main():
         return 2
     if args.mode == 'unit':
         from odoo_testcontainers.lib.unit import run_unit
-        return run_unit(args, module, None, dockerfile, default_dockerfile, addon_paths)
+        return run_unit(args, module, None, dockerfile, default_dockerfile, addon_paths, default_source)
     if remote_browser:
         from odoo_testcontainers.lib.selenium import run_selenium
         return run_selenium(args, module, None, dockerfile, default_dockerfile, selenium_dockerfile,
-                            addon_paths)
+                            addon_paths, default_source)
     run_id = uuid.uuid4().hex
     db = database_name(args.odoo_version, args.module)
     command = odoo_command(db, args.module, args.mode, args.test_tags)
@@ -219,9 +220,14 @@ def main():
         image_reference = args.browser_image if args.mode == 'browser' else 'odoo:%s.0' % args.odoo_version
         if dockerfile:
             stage = 'IMAGE_BUILD_FAILED'
-            context = pathlib.Path(args.repo).resolve() if default_dockerfile else dockerfile.parent
-            dockerfile_name = str(dockerfile.relative_to(context))
-            built_image, _ = client.images.build(path=str(context), dockerfile=dockerfile_name, rm=True)
+            if default_source == 'skill':
+                from odoo_testcontainers.lib.dockerfile_selection import skill_build_context
+                with skill_build_context(args.repo, dockerfile) as (context, dockerfile_name):
+                    built_image, _ = client.images.build(path=str(context), dockerfile=dockerfile_name, rm=True)
+            else:
+                context = pathlib.Path(args.repo).resolve() if default_dockerfile else dockerfile.parent
+                dockerfile_name = str(dockerfile.relative_to(context))
+                built_image, _ = client.images.build(path=str(context), dockerfile=dockerfile_name, rm=True)
             image_reference = built_image.id
         stage = 'IMAGE_RESOLUTION_FAILED'
         image_addons = (image_addon_names(client, image_reference, args.odoo_version, labels)

@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
+const SKILL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_TIMEOUT = 900;
 const MAX_ADDON_BYTES = 64 * 1024 * 1024;
 const SKIP_DIRS = new Set(['.git', '.runtime', '.venv', 'node_modules', '__pycache__', '.agents', '.paseo', '.playwright', 'test-results', 'playwright-report']);
@@ -209,7 +210,7 @@ async function acceptanceCases(acceptanceDir, repo, options) {
     catch { reasons.push('Playwright config is missing or invalid'); }
     if (metadata.version && /^(13|14|15|16|17|18|19|20)$/.test(metadata.version)) {
       if (!options.odooImage && !options.odooDockerfile) {
-        const versioned = path.join(repo, '.agents', 'skills', 'odoo-testcontainers', 'dockerfiles', metadata.version, 'Dockerfile');
+        const versioned = path.join(SKILL_ROOT, 'dockerfiles', metadata.version, 'Dockerfile');
         try { await readRegularFile(versioned); }
         catch { reasons.push(`Odoo ${metadata.version} image recipe or --odoo-image is unavailable`); }
       }
@@ -527,7 +528,7 @@ async function buildImage(tag, dockerfile, context, labels, timeoutMs) {
 }
 
 async function buildOdooImage(tag, dockerfile, repo, labels, timeoutMs, customDockerfile, version) {
-  const skillDockerfile = path.join(repo, '.agents', 'skills', 'odoo-testcontainers', 'dockerfiles', version, 'Dockerfile');
+  const skillDockerfile = path.join(SKILL_ROOT, 'dockerfiles', version, 'Dockerfile');
   if (customDockerfile || path.resolve(dockerfile) !== path.resolve(skillDockerfile)) {
     return buildImage(tag, dockerfile, repo, labels, timeoutMs);
   }
@@ -535,7 +536,7 @@ async function buildOdooImage(tag, dockerfile, repo, labels, timeoutMs, customDo
   try {
     await fs.copyFile(dockerfile, path.join(context, 'Dockerfile'));
     await fs.copyFile(path.join(repo, 'requirements.txt'), path.join(context, 'requirements.txt'));
-    const unitRoot = path.join(repo, '.agents', 'skills', 'odoo-testcontainers', 'unit');
+    const unitRoot = path.join(SKILL_ROOT, 'unit');
     const unitContext = path.join(context, '.agents', 'skills', 'odoo-testcontainers', 'unit');
     await fs.mkdir(unitContext, { recursive: true });
     for (const directory of ['scripts', 'examples']) {
@@ -935,7 +936,7 @@ async function main() {
 
     odooDockerfile = options.odooDockerfile
       ? path.resolve(repo, options.odooDockerfile)
-      : path.join(repo, '.agents', 'skills', 'odoo-testcontainers', 'dockerfiles', options.odooVersion, 'Dockerfile');
+      : path.join(SKILL_ROOT, 'dockerfiles', options.odooVersion, 'Dockerfile');
     await fs.access(odooDockerfile);
     playwrightDockerfile = options.playwrightDockerfile
       ? path.resolve(repo, options.playwrightDockerfile)

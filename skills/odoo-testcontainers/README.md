@@ -6,29 +6,28 @@ Successful execution currently returns `UNKNOWN_ERROR` and exit code 1 because t
 
 ## Requirements and setup
 
-- Python 3.10 or later on the host, a working Docker Engine, and enough disk and memory for the selected images. The runner checks for at least 1 GiB of available disk and memory.
+- Bash, the Docker CLI, a local Unix-socket Docker Engine, and enough disk and memory for the selected images. The runner checks for at least 1 GiB of available disk and memory. Host Python is not required; the CLI implementation and its dependencies run in a dedicated Docker image.
 - Trusted addon code, dependencies, Dockerfiles, images, and Docker daemon. Docker access is privileged and the containers do not provide a security boundary for hostile code.
-- The selected repository contains this skill under `.agents/skills/odoo-testcontainers`, including the bundled `unit/` runner, mock helpers and example requirements.
+- The global skill installation at `~/.agents/skills/odoo-testcontainers` contains the versioned Dockerfiles, unit runner, mock helpers, acceptance runner and example requirements. The selected repository supplies the addon, project configuration, and `requirements.txt` used by default image builds.
 - Odoo 13 with PostgreSQL 10 has historical test evidence. Odoo 16 unit mode has been exercised; Odoo 14–20 and their other version-specific combinations remain experimental. PostgreSQL is required for every mode except `unit`. The selected PostgreSQL image must already exist. `install` and `upgrade` also require the selected local Odoo image unless `--dockerfile` is supplied.
-- Default Dockerfiles use the repository root as build context and require its `requirements.txt`. Custom Dockerfiles use the Dockerfile's parent directory by default; unit mode accepts `--build-context`. A build can access its context and the network. Built images remain in Docker's image cache.
+- Default Dockerfiles use a temporary build context populated with the selected repository's `requirements.txt` and the globally installed skill assets. Custom Dockerfiles use the Dockerfile's parent directory by default; unit mode accepts `--build-context` for the requirements source. A build can access its context and the network. Built images remain in Docker's image cache.
 
-From the repository root, install the CLI into a dedicated virtual environment:
+Build the CLI image once after installing the skill. This uses Docker to provide the runner's Python environment:
 
 ```sh
-cd .agents/skills/odoo-testcontainers
-./scripts/bootstrap.sh
-. .venv/bin/activate
-cd ../../..
+cd ~/.agents/skills/odoo-testcontainers
+sh ./scripts/bootstrap.sh
+cd /path/to/repository
 ```
 
-The bootstrap accepts an optional virtual-environment path. If Python's `venv` has no pip, install the appropriate OS package or use `uv venv .venv && uv pip install --python .venv/bin/python .` from the skill directory. Updating the source and rerunning bootstrap updates that environment. Remove the dedicated virtual environment to uninstall it.
+Run the bootstrap again after updating the skill to rebuild the image. Remove `odoo-testcontainers/runner:0.1.0` from Docker to uninstall the CLI image. Odoo and Python tests continue to run with Python inside their test containers. The acceptance runner uses Node.js on the host.
 
 Check the host and run the CLI from the repository root:
 
 ```sh
-python .agents/skills/odoo-testcontainers/scripts/doctor.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/doctor.sh \
   --repo . --odoo-version 13 --module amr_service_client --mode integration
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode integration
 ```
 
@@ -37,7 +36,7 @@ Doctor accepts `--report-dir`, `--mode`, and the same image selectors as the run
 For example, verify a separate Selenium setup with:
 
 ```sh
-python .agents/skills/odoo-testcontainers/scripts/doctor.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/doctor.sh \
   --repo . --module amr_resource --mode browser \
   --odoo-image odoo-test:local --selenium-image selenium-test:local
 ```
@@ -46,7 +45,7 @@ Doctor returns boolean `checks` and `details` as JSON. `details.images` lists re
 
 Memory checks use the lower of host available memory and remaining cgroup v2 memory when readable. A readable finite limit is marked `observed`. An unreadable or unlimited cgroup reading is marked `unknown_or_unlimited`. Unreadable ancestor limits can leave the observed value incomplete. Docker storage is `unknown` unless a local Docker root path can be observed. `local_path_observed` is only a filesystem observation because a Unix socket can be forwarded. Neither an unknown Docker storage location nor a local path observation proves daemon storage capacity. No build or container is started by doctor.
 
-The Python package installs the `odoo-testcontainers` and `odoo-testcontainers-doctor` entry points. UI acceptance is a separate Node command and does not install a Python acceptance entry point.
+The `scripts/run_test.sh`, `scripts/doctor.sh`, and `scripts/list_sessions.sh` entrypoints use the skill's runner image. They do not require Python on the host. UI acceptance remains a separate Node command.
 
 ## Modes
 
@@ -84,11 +83,11 @@ To inspect an approved Markdown case manually or with an interactive agent, use 
 
 ```sh
 # After a human reviews the case and changes its Approval field to Approved:
-node .agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
+node ~/.agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
   --repo . --module amr_approval --case delegation_b_approve --trust-addons
 
 # After human approval, prepare a manual or interactive-agent session:
-node .agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
+node ~/.agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
   --repo . --module amr_approval --case delegation_b_approve --manual
 ```
 
@@ -105,31 +104,31 @@ dependencies; use the bundled direct Docker runner for other shared fixtures.
 
 ```sh
 # Isolated unit tests
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode unit \
   --coverage --coverage-min 80 --trust-addons
 
 # Native Odoo integration tests, with an explicit selector
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode integration \
   --test-tags /amr_service_client
 
 # Install the addon only
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode install
 
 # Upgrade from a local baseline addon directory
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode upgrade \
   --baseline-dir /path/to/baseline/amr_service_client
 
 # Upgrade from a local Git tag, branch, or commit
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode upgrade \
   --baseline-git origin/main
 
 # Native HttpCase browser test in the Odoo container
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_resource --mode browser \
   --test-tags /amr_resource:TestIssuerBrowser.test_lifecycle
 ```
@@ -143,13 +142,13 @@ The runner locates addon directories recursively in the repository and configure
 Select Selenium Remote with one of `--selenium-image LOCAL_IMAGE` or `--selenium-dockerfile /path/to/Dockerfile`. The runner starts PostgreSQL, Odoo, a Selenium server, and a pytest container on an internal network. Select the Odoo image independently with `--odoo-image LOCAL_IMAGE` or `--dockerfile /path/to/Dockerfile`. Without either, the runner builds the selected version's shared `dockerfiles/<version>/Dockerfile` for Odoo. `--browser-image` is an alias of `--odoo-image` retained for compatibility.
 
 ```sh
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module my_addon --mode browser \
   --odoo-image odoo-test:local \
   --selenium-image selenium-test:local
 
 # Build Odoo and Selenium images from separate custom Dockerfiles
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module my_addon --mode browser \
   --dockerfile /path/to/odoo/Dockerfile \
   --selenium-dockerfile /path/to/selenium/Dockerfile
@@ -210,16 +209,16 @@ Readiness checks verify the Odoo login endpoint and Selenium status, but do not 
 
 Configuration defaults to Odoo `13`, PostgreSQL `10`, a 900-second timeout, `.runtime/test-results` for reports, `keep_on_failure: false`, `ryuk_disabled: false`, `check_cleanup: true`, and `capture_logs: false`. Version values must be strings. Unsupported keys and invalid values are rejected. CLI values override YAML values.
 
-Both `run_test.py` and `doctor.py` accept `--report-dir PATH`. Relative paths are interpreted from the repository root. The report directory must resolve within `.runtime/test-results` or the legacy `.test-results` directory; the latter remains available for existing configuration. Existing reports are not moved. A symlink at a selected report root is rejected. When using `.runtime/test-results`, `.runtime` must also be a real directory. As with other path validation, concurrent filesystem replacement is not prevented.
+Both `run_test.sh` and `doctor.sh` accept `--report-dir PATH`. Relative paths are interpreted from the repository root. The report directory must resolve within `.runtime/test-results` or the legacy `.test-results` directory; the latter remains available for existing configuration. Existing reports are not moved. A symlink at a selected report root is rejected. When using `.runtime/test-results`, `.runtime` must also be a real directory. As with other path validation, concurrent filesystem replacement is not prevented.
 
 For example, check and then run unit tests using the same custom report directory:
 
 ```sh
-python .agents/skills/odoo-testcontainers/scripts/doctor.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/doctor.sh \
   --repo . --module amr_service_client --mode unit \
   --report-dir .runtime/test-results/service-client
 
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode unit \
   --report-dir .runtime/test-results/service-client
 ```
@@ -268,7 +267,7 @@ When Docker log retrieval fails, `diagnostic` is `LOG_READ_FAILED` and `log_read
 Resources are cleaned up on a best-effort basis. Interrupted or uncertain Docker operations may leave resources behind. List labeled resources with:
 
 ```sh
-python .agents/skills/odoo-testcontainers/scripts/list_sessions.py
+sh ~/.agents/skills/odoo-testcontainers/scripts/list_sessions.sh
 ```
 
 The automated cleanup command is disabled because labels do not authenticate ownership. Inspect and remove leftover resources through trusted Docker administration procedures. The runner relies on exclusive `SIGALRM` and `ITIMER_REAL` use in the main thread. Raw Docker logs can contain sensitive test data and should be handled accordingly.
@@ -281,19 +280,19 @@ The automated cleanup command is disabled because labels do not authenticate own
 - Default Odoo images contain an older Python trust store. In environments using a TLS-intercepting proxy, pip can fail certificate verification. Configure the build with the environment's trusted CA and keep TLS verification enabled. Browser image builds additionally need access to `archive.debian.org` for Debian Buster packages. In the current cloud environment, that destination returned HTTP 403 under the restricted network policy.
 - `UNKNOWN_ERROR` and `TIMEOUT` can have several causes. Check `diagnostic` and any `log_read_error` or `runner_location`, the selected image, repository requirements, image build and daemon availability. Enable `testing.capture_logs` to retain bounded output and an error excerpt for inspection.
 
-Run the skill's unit tests after installing its dependencies:
+Maintainer-only Python unit tests require Python and the skill's development dependencies on the host. They are separate from the shell CLI:
 
 ```sh
-python -m unittest discover -s .agents/skills/odoo-testcontainers/tests/unit -v
+python -m unittest discover -s ~/.agents/skills/odoo-testcontainers/tests/unit -v
 ```
 
 Tests under `tests/integration` use Docker. Verify the target image, network policy, and resources before running them. The current separate Selenium path has not been validated with a real browser. Native upgrade has been exercised with a Git baseline and a single Odoo test, with provisional evidence and cleanup PASS; migration effects remain unverified. Odoo 13 integration and Odoo 16 unit mode have been exercised.
 
 ## Agent discovery
 
-Copy the entire skill directory when installing it in another project. The default Dockerfiles and unit runner additionally expect the repository files described above.
+Install the skill directory at `~/.agents/skills/odoo-testcontainers` for global agent discovery. Its shell entrypoints resolve Dockerfiles, unit helpers and acceptance assets from that installation and accept the target repository through `--repo`. A project-local copy under `.agents/skills/odoo-testcontainers` is also supported.
 
-- Codex discovers repository skills under `.agents/skills` between the working directory and Git root. Restart the session after changes. [Codex skills](https://developers.openai.com/codex/skills/)
+- Codex discovers global skills under `~/.agents/skills` and repository skills under `.agents/skills` between the working directory and Git root. Restart the session after installing or changing the skill. [Codex skills](https://developers.openai.com/codex/skills/)
 - Hermes project discovery uses `hermes skills trust /path/to/project` and a session restart. This trusts project skills generally. `hermes skills untrust /path/to/project` revokes it. The active profile can also have its own skills directory. Hermes detected but quarantined this skill in a prior security scan, so Hermes loading remains unverified. [Hermes documentation](https://hermes-agent.nousresearch.com/docs/)
 
 
@@ -301,7 +300,7 @@ Copy the entire skill directory when installing it in another project. The defau
 
 Use `--odoo-version` with a major version from 13 through 20. Odoo 13 defaults to PostgreSQL 10; versions 14–20 default to PostgreSQL 15. Override with `--postgres-version` (10–18) when appropriate for your installation. The selected PostgreSQL image must already be local. Install and upgrade require the matching local `odoo:<version>.0` image unless a Dockerfile is supplied. Unit and integration share one default Dockerfile for each version under `dockerfiles/<version>/`; native browser mode has its own Dockerfile. Remote Selenium uses the shared Odoo image. Their availability does not establish end-to-end support: runtime verification remains specific to the combinations actually exercised. Odoo 14–20 and unverified version/mode combinations remain experimental; select compatible addon dependencies and test each target combination. Existing result and trust limitations continue to apply.
 
-Example: `python .agents/skills/odoo-testcontainers/scripts/run_test.py --repo . --module amr_approval --mode integration --odoo-version 16 --postgres-version 15`
+Example: `sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh --repo . --module amr_approval --mode integration --odoo-version 16 --postgres-version 15`
 
 Set `testing.ryuk_disabled: true` when Ryuk cannot mount the rootless Docker socket. The runner skips Ryuk and still attempts direct cleanup in its `finally` path. An abrupt runner or host failure can leave resources behind, so inspect labeled resources after such interruptions.
 

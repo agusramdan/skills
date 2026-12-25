@@ -4,7 +4,7 @@ These helpers are bundled with `odoo-testcontainers` for isolated Odoo addon tes
 
 ## Install and run
 
-From this directory, in a selected Python environment with pytest installed:
+For local development of these bundled examples, use a Python environment with pytest installed:
 
 ```sh
 python -m pip install -r requirements.txt
@@ -27,7 +27,7 @@ GNU Lesser General Public License version 3.0 only (LGPL-3.0-only). See [LICENSE
 Keep unit tests with their addon in `<addon>/tests/unit/`, with files named `test_*.py`. Run from any directory using the skill's runner:
 
 ```sh
-python /path/to/odoo-testcontainers/unit/scripts/run_tests.py --addon /path/to/my_addon
+sh ~/.agents/skills/odoo-testcontainers/unit/scripts/run_tests_in_docker.sh --addon /path/to/my_addon
 ```
 
 The runner adds its own `scripts/` directory to the Python path, so tests can import `mock_odoo`. It sets the pytest root to the unit directory, restricts conftest discovery above it, and selects importlib mode. See [addon layout](references/addon-layout.md) for an example and collection limitations. The default command without `--addon` still runs the packaged examples.
@@ -37,7 +37,7 @@ The runner adds its own `scripts/` directory to the Python path, so tests can im
 From the repository root, run a selected addon through Testcontainers:
 
 ```sh
-python .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_approval --mode unit --odoo-version 16 \
   --coverage --coverage-min 80 --trust-addons
 ```
@@ -54,18 +54,20 @@ version. Odoo 13 is the default; versions 14-20 are experimental and require
 a compatible image and addon dependencies.
 
 ```sh
-sh .agents/skills/odoo-testcontainers/unit/scripts/run_tests_in_docker.sh \
+sh ~/.agents/skills/odoo-testcontainers/unit/scripts/run_tests_in_docker.sh \
   --odoo-version 16 --addon amr_approval
 
-sh .agents/skills/odoo-testcontainers/unit/scripts/run_tests_in_docker.sh \
+sh ~/.agents/skills/odoo-testcontainers/unit/scripts/run_tests_in_docker.sh \
   --odoo-version 16 --coverage --coverage-min 80 --addon amr_approval
 ```
 
-The runner uses the `odoo-testcontainers` skill's shared Odoo Dockerfile for the
-chosen version, which also serves integration mode. It uses the repository as
-its build context. Override it with `--dockerfile FILE` and, when needed,
-`--build-context DIR`. An explicitly selected Dockerfile's parent is the default
-context. Supply `--python-version X.Y.Z` to require an
+The runner uses the globally installed skill's shared Odoo Dockerfile for the
+chosen version, which also serves integration mode. It prepares a temporary
+build context from the repository requirements and global skill assets. The
+direct Docker runner accepts a custom Dockerfile for a project-local skill
+installation; with a global installation, use `scripts/run_test.sh` for custom
+Dockerfiles. An explicitly selected Dockerfile's parent is the default context.
+Supply `--python-version X.Y.Z` to require an
 exact interpreter version; otherwise Odoo 13 requires 3.7.3 and versions 14-20
 require at least Python 3.8. The selected image must supply pytest, coverage
 when requested, and the addon's dependencies. Its base image and dependencies

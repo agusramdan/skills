@@ -18,7 +18,7 @@ from .runner import (archive_id, bounded_log, cleanup_resources, create_resource
 
 
 def run_selenium(args, module, archive, dockerfile, default_dockerfile, selenium_dockerfile,
-                 addon_paths=None):
+                 addon_paths=None, dockerfile_source=None):
     if not (module / 'tests' / 'browser').is_dir():
         print(json.dumps({'status': 'BLOCKED', 'reason': 'BROWSER_TESTS_MISSING'}))
         return 2
@@ -62,8 +62,13 @@ def run_selenium(args, module, archive, dockerfile, default_dockerfile, selenium
         odoo_ref = args.browser_image or 'odoo:%s.0' % args.odoo_version
         if dockerfile:
             stage = 'IMAGE_BUILD_FAILED'
-            context = pathlib.Path(args.repo).resolve() if default_dockerfile else dockerfile.parent
-            built, _ = client.images.build(path=str(context), dockerfile=str(dockerfile.relative_to(context)), rm=True)
+            if dockerfile_source == 'skill':
+                from .dockerfile_selection import skill_build_context
+                with skill_build_context(args.repo, dockerfile) as (context, dockerfile_name):
+                    built, _ = client.images.build(path=str(context), dockerfile=dockerfile_name, rm=True)
+            else:
+                context = pathlib.Path(args.repo).resolve() if default_dockerfile else dockerfile.parent
+                built, _ = client.images.build(path=str(context), dockerfile=str(dockerfile.relative_to(context)), rm=True)
             odoo_ref = built.id
         selenium_ref = args.selenium_image
         if selenium_dockerfile:

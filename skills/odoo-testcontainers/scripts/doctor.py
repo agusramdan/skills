@@ -69,7 +69,8 @@ def doctor(repo, version, module=None, config=None, overrides=None, dockerfile=N
                          'cgroup_status': 'observed' if cgroup_memory is not None else 'unknown_or_unlimited'}
     selected_mode = 'unit' if unit else mode
     remote_browser = bool(selenium_image or selenium_dockerfile)
-    root_skill = root / '.agents' / 'skills' / 'odoo-testcontainers'
+    from odoo_testcontainers.lib.dockerfile_selection import skill_root
+    root_skill = skill_root(root)
     default_build = selected_mode in ('unit', 'integration', 'browser') and not (dockerfile or odoo_image)
     default_source = None
     if not (dockerfile or odoo_image):
@@ -77,6 +78,8 @@ def doctor(repo, version, module=None, config=None, overrides=None, dockerfile=N
         dockerfile, default_build, default_source = select_default(
             root, selected_mode, remote_browser=remote_browser, version=version,
         )
+        if default_source == 'skill' and dockerfile:
+            root_skill = pathlib.Path(dockerfile).resolve().parents[2]
     build_paths = []
     if dockerfile:
         build_paths.append(pathlib.Path(dockerfile))
@@ -84,7 +87,7 @@ def doctor(repo, version, module=None, config=None, overrides=None, dockerfile=N
             build_root = pathlib.Path(build_context).resolve() if build_context else root
             build_paths.append(build_root / 'requirements.txt')
             if selected_mode in ('unit', 'integration') or (selected_mode == 'browser' and remote_browser):
-                unit_root = build_root / '.agents' / 'skills' / 'odoo-testcontainers' / 'unit'
+                unit_root = root_skill / 'unit'
                 build_paths.append(unit_root / 'examples' / 'requirements.txt')
                 build_paths.extend(unit_root / 'scripts' / name for name in
                                    ('run_tests.py', 'isolation.py', 'mock_odoo.py'))
@@ -166,7 +169,7 @@ def doctor(repo, version, module=None, config=None, overrides=None, dockerfile=N
         except Exception:
             pass
     actions = {
-        'python': 'Use Python 3.10 or later for the host runner.',
+        'python': 'Rebuild the CLI image, which supplies Python 3.10 or later for the runner.',
         'dependencies': 'Install the skill dependencies in the active Python environment.',
         'version': 'Use an Odoo version from 13 through 20.',
         'repository': 'Provide an accessible repository directory.',

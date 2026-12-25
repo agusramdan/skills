@@ -1,5 +1,5 @@
 # Place this file in <addon>/tests/unit/test_addon.py.
-# Run: python <skill>/scripts/run_tests.py --addon <addon>
+# Run: sh ~/.agents/skills/odoo-testcontainers/unit/scripts/run_tests_in_docker.sh --addon <addon>
 from mock_odoo import MockOdooEnv, MockModel, MockFactory, odoo_modules
 
 # with odoo_modules():

@@ -25,18 +25,18 @@ For integration “all,” pass `--selector '*'`; the runner maps it to `*/<addo
 
 Manual acceptance is an explicit, separate workflow. It may display generated credentials in the local terminal only. Never put credentials in chat, Markdown, logs, or reports.
 
-For unit and integration, use `scripts/run_test.py --mode <mode> --module <addon> --repo <repo>`. Add `--selector <native-selector>` for one test or `--list-tests` for discovery. For acceptance, use `scripts/run_acceptance.mjs --repo <repo> --module <addon> --list-cases` to list runnable and skipped cases, then `--case <slug>` to run one case. When running all acceptance cases, invoke each runnable slug separately and continue after failures; each invocation creates its own database and artifact directory. Stop clearly when the selected mode is unsupported for the addon or configured Odoo version; do not silently fall back to another mode.
+For unit and integration, use `scripts/run_test.sh --mode <mode> --module <addon> --repo <repo>`. The shell entrypoint starts the CLI in its Docker image; host Python is not required. Add `--selector <native-selector>` for one test or `--list-tests` for discovery. For acceptance, use `scripts/run_acceptance.mjs --repo <repo> --module <addon> --list-cases` to list runnable and skipped cases, then `--case <slug>` to run one case. When running all acceptance cases, invoke each runnable slug separately and continue after failures; each invocation creates its own database and artifact directory. Stop clearly when the selected mode is unsupported for the addon or configured Odoo version; do not silently fall back to another mode.
 
 Acceptance Playwright configs write JSON to `test-results/report.json` and artifacts to `test-results/artifacts`, with `use.trace: 'retain-on-failure'`. The runner sanitizes generated passwords from trace ZIPs before saving artifacts and requires a replay trace for assertion failures. Manual acceptance is separate: generated credentials may appear in the local terminal only, never in chat, Markdown, logs, or reports.
 
 Examples from the repository root:
 
 ```sh
-python3 .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module <addon> --mode unit --list-tests
-python3 .agents/skills/odoo-testcontainers/scripts/run_test.py \
+sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module <addon> --mode integration --list-tests
-node .agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
+node ~/.agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
   --repo . --module <addon> --list-cases
 ```
 
@@ -89,7 +89,7 @@ Git baseline references resolve locally to an immutable commit, reported as `bas
 `testing.timeout_seconds`, `testing.keep_on_failure`, `testing.ryuk_disabled`, `testing.check_cleanup`, `testing.capture_logs`, and `reports.directory`;
 unknown keys fail validation. Defaults are Odoo 13 and PostgreSQL 10; YAML version values must be strings.
 `--keep-on-failure` is rejected because Ryuk would remove retained containers.
-List labeled resources with `scripts/list_sessions.py`; automated manual cleanup
+List labeled resources with `scripts/list_sessions.sh`; automated manual cleanup
 is disabled because no authenticated ownership inventory exists. Inspect and
 remove resources independently using trusted Docker administration procedures.
 Labels are spoofable and cannot prove ownership. SIGINT, SIGTERM and the
@@ -99,10 +99,9 @@ resources behind. Ryuk requires Docker socket access and may not track every
 resource created through the Docker API. Set `testing.ryuk_disabled: true` when Ryuk cannot start, such as when a rootless Docker daemon cannot expose its socket to the helper. The runner then relies on direct cleanup in its `finally` path; abrupt termination may leave resources behind. Labels can be spoofed by another
 Docker daemon user; they are not sufficient authorization to delete resources.
 
-Source is `.agents/skills/odoo-testcontainers`. Codex 0.172.0 discovered the
-skill in `debug prompt-input`; Hermes detected but quarantined it in a security
-scan, so Hermes loading is NOT VERIFIED. See [README.md](README.md) for setup,
-CLI installation and discovery details. Docker daemon access is privileged;
+Skill assets are resolved from the installed skill directory, normally
+`~/.agents/skills/odoo-testcontainers`; the target repo is passed with `--repo`.
+See [README.md](README.md) for global setup and discovery details. Docker daemon access is privileged;
 containers are not a sandbox for untrusted addons.
 
 Docker logs are read through the SDK's streamed HTTP response with bounded application
@@ -112,7 +111,7 @@ The runner is a standalone CLI and requires exclusive use of SIGALRM and ITIMER_
 embedding main() in a process with an existing alarm is unsupported. The cleanup helper
 rejects an active ITIMER_REAL rather than replacing it, and requires exclusive SIGALRM
 use in the main thread during cleanup.
-Only the local Docker Unix-socket path has been exercised here; TCP, TLS, SSH,
+The shell entrypoint requires a local Unix-socket Docker endpoint. TCP, TLS, SSH,
 proxies and other SDK/library versions are NOT VERIFIED. Incomplete responses,
 timeouts and oversized frames fail closed; the session alarm is best effort.
 Trusting addons does not establish log completeness. Do not treat this mechanism
@@ -121,7 +120,7 @@ as a security or resource-exhaustion boundary.
 Run preliminary unit tests from the repository root:
 
 ```sh
-python3 -m unittest discover -s .agents/skills/odoo-testcontainers/tests/unit -v
+python3 -m unittest discover -s ~/.agents/skills/odoo-testcontainers/tests/unit -v
 ```
 
 Odoo 13–20 can be selected with `--odoo-version`; PostgreSQL 10–18 can be selected with `--postgres-version`. Odoo 13 defaults to PostgreSQL 10 and newer versions default to PostgreSQL 15. One shared unit/integration Dockerfile and a separate native browser Dockerfile are available under `dockerfiles/<version>/` for every Odoo version from 13 through 20. Remote Selenium uses the shared Odoo image. Availability does not establish end-to-end support: Odoo 14–20 and unverified version/mode combinations remain experimental. Odoo 13 integration and Odoo 16 unit mode have been exercised; verify PostgreSQL compatibility and image availability for each combination.
@@ -152,7 +151,7 @@ The sanitized `diagnostic` field identifies the operation active when an infrast
 
 Use `--odoo-version` with a major version from 13 through 20. Odoo 13 defaults to PostgreSQL 10; versions 14–20 default to PostgreSQL 15. Override with `--postgres-version` (10–18) when appropriate for your installation. The selected PostgreSQL image must already be local. Install and upgrade require the matching local `odoo:<version>.0` image unless a Dockerfile is supplied. Unit and integration share `dockerfiles/<version>/Dockerfile`; native HttpCase browser mode uses `Dockerfile.browser`, which includes Chromium and websocket-client. Recipes exist for all versions, but runtime verification remains limited to the combinations explicitly exercised; the rest remain experimental/unverified. Select compatible addon dependencies and test each target version. Existing result and trust limitations continue to apply.
 
-Example: `python .agents/skills/odoo-testcontainers/scripts/run_test.py --repo . --module amr_approval --mode integration --odoo-version 16 --postgres-version 15`
+Example: `sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh --repo . --module amr_approval --mode integration --odoo-version 16 --postgres-version 15`
 
 Set `testing.ryuk_disabled: true` to skip the Ryuk helper while retaining direct cleanup on normal runner exit. Abrupt runner or host failure may leave resources behind.
 

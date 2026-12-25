@@ -13,7 +13,8 @@ from .resources import CONTAINER_MEMORY_LIMIT
 from .runner import archive_id, bounded_log, cleanup_resources, local_image_id, verify_container_image
 
 
-def run_unit(args, module, archive, dockerfile, default_dockerfile=False, addon_paths=None):
+def run_unit(args, module, archive, dockerfile, default_dockerfile=False, addon_paths=None,
+             dockerfile_source=None):
     unit_dir = module / 'tests' / 'unit'
     if not unit_dir.is_dir():
         print(json.dumps({'status': 'BLOCKED', 'reason': 'UNIT_TESTS_MISSING'}))
@@ -31,11 +32,16 @@ def run_unit(args, module, archive, dockerfile, default_dockerfile=False, addon_
         source = pathlib.Path(dockerfile)
     else:
         from .dockerfile_selection import default_dockerfile as select_default
-        source, _, _ = select_default(repo, 'unit', version=args.odoo_version)
+        source, default_dockerfile, dockerfile_source = select_default(
+            repo, 'unit', version=args.odoo_version,
+        )
     context = (pathlib.Path(args.build_context).resolve() if getattr(args, 'build_context', None)
                else repo if default_dockerfile or not dockerfile else source.parent)
-    dockerfile_name = str(source.relative_to(context)) if source.is_relative_to(context) else str(source)
-    skill = repo / '.agents' / 'skills' / 'odoo-testcontainers' / 'unit'
+    if dockerfile_source == 'skill':
+        skill = source.parents[2] / 'unit'
+    else:
+        from .dockerfile_selection import skill_root
+        skill = skill_root(repo) / 'unit'
     try:
         runner_archive = addon_archive(skill, 'scripts')
     except (OSError, ValueError):
@@ -71,7 +77,15 @@ def run_unit(args, module, archive, dockerfile, default_dockerfile=False, addon_
         if getattr(args, 'base_image', None):
             build_args['ODOO_BASE_IMAGE'] = args.base_image
         build_options = {'buildargs': build_args, 'container_limits': {'memory': 512 * 1024 ** 2}}
-        built, _ = client.images.build(path=str(context), dockerfile=dockerfile_name, rm=True, **build_options)
+        if dockerfile_source == 'skill':
+            from .dockerfile_selection import skill_build_context
+            with skill_build_context(repo, source, context) as (build_root, dockerfile_name):
+                built, _ = client.images.build(path=str(build_root), dockerfile=dockerfile_name,
+                                               rm=True, **build_options)
+        else:
+            dockerfile_name = str(source.relative_to(context)) if source.is_relative_to(context) else str(source)
+            built, _ = client.images.build(path=str(context), dockerfile=dockerfile_name,
+                                           rm=True, **build_options)
         stage = 'IMAGE_RESOLUTION_FAILED'
         image = local_image_id(client, built.id)
         if archive is None:

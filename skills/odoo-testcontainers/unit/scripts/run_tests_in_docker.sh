@@ -29,6 +29,15 @@ EOF
 fail() { printf '%s\n' "$*" >&2; exit 2; }
 
 REPO_DIR=$(pwd -P)
+INSTALLED_SKILL_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+PROJECT_SKILL_DIR=$REPO_DIR/.agents/skills/odoo-testcontainers
+if [ -f "$PROJECT_SKILL_DIR/unit/scripts/run_tests.py" ]; then
+    SKILL_DIR=$PROJECT_SKILL_DIR
+    GLOBAL_SKILL=0
+else
+    SKILL_DIR=$INSTALLED_SKILL_DIR
+    GLOBAL_SKILL=1
+fi
 ODOO_VERSION=${ODOO_UNIT_TEST_ODOO_VERSION:-13}
 DOCKERFILE=${ODOO_UNIT_TEST_DOCKERFILE:-}
 BUILD_CONTEXT=${ODOO_UNIT_TEST_BUILD_CONTEXT:-}
@@ -69,8 +78,8 @@ esac
 [ -z "$COVERAGE_MIN" ] || [ -n "$COVERAGE" ] || fail '--coverage-min requires --coverage.'
 [ -z "$COVERAGE" ] || [ -n "$ADDON" ] || fail '--coverage requires --addon PATH.'
 
-RUNNER="$REPO_DIR/.agents/skills/odoo-testcontainers/unit/scripts/run_tests.py"
-[ -f "$RUNNER" ] || fail 'Run from the repository root containing .agents/skills/odoo-testcontainers/unit.'
+RUNNER="$SKILL_DIR/unit/scripts/run_tests.py"
+[ -f "$RUNNER" ] || fail 'The installed odoo-testcontainers unit runner is missing.'
 
 CONTAINER_ADDON=
 if [ -n "$ADDON" ]; then
@@ -82,18 +91,38 @@ if [ -n "$ADDON" ]; then
     [ -d "$ADDON_DIR/tests/unit" ] || fail "Unit test directory does not exist: $ADDON_DIR/tests/unit"
 fi
 
+DEFAULT_SKILL_BUILD=
 if [ -n "$DOCKERFILE" ]; then
+    [ "$GLOBAL_SKILL" -eq 0 ] || fail 'For a global install with a custom Dockerfile, use scripts/run_test.sh --mode unit.'
     case "$DOCKERFILE" in /*) ;; *) DOCKERFILE=$REPO_DIR/$DOCKERFILE ;; esac
     [ -f "$DOCKERFILE" ] || fail "Dockerfile does not exist: $DOCKERFILE"
     DOCKERFILE_DIR=$(CDPATH= cd -- "$(dirname -- "$DOCKERFILE")" && pwd -P)
     DOCKERFILE=$DOCKERFILE_DIR/$(basename -- "$DOCKERFILE")
     : "${BUILD_CONTEXT:=$DOCKERFILE_DIR}"
 else
-    DOCKERFILE=$REPO_DIR/.agents/skills/odoo-testcontainers/dockerfiles/$ODOO_VERSION/Dockerfile
+    DOCKERFILE=$SKILL_DIR/dockerfiles/$ODOO_VERSION/Dockerfile
     [ -f "$DOCKERFILE" ] || fail 'No shared Odoo Dockerfile found. Supply --dockerfile.'
     : "${BUILD_CONTEXT:=$REPO_DIR}"
+    DEFAULT_SKILL_BUILD=1
 fi
 BUILD_CONTEXT=$(CDPATH= cd -- "$BUILD_CONTEXT" 2>/dev/null && pwd -P) || fail 'Build context does not exist.'
+
+CONTAINER_RUNNER=/workspace/.agents/skills/odoo-testcontainers/unit/scripts/run_tests.py
+if [ "$GLOBAL_SKILL" -eq 1 ]; then
+    [ "$DEFAULT_SKILL_BUILD" = 1 ] || fail 'For a global install with a custom Dockerfile, use scripts/run_test.sh --mode unit.'
+    TEMP_BUILD_CONTEXT=$(mktemp -d "${TMPDIR:-/tmp}/odoo-testcontainers-unit.XXXXXX") || fail 'Could not create a temporary Docker build context.'
+    trap 'rm -rf "$TEMP_BUILD_CONTEXT"' EXIT
+    [ -f "$BUILD_CONTEXT/requirements.txt" ] || fail 'The build context must contain requirements.txt.'
+    cp "$BUILD_CONTEXT/requirements.txt" "$TEMP_BUILD_CONTEXT/requirements.txt"
+    cp "$DOCKERFILE" "$TEMP_BUILD_CONTEXT/Dockerfile"
+    UNIT_CONTEXT=$TEMP_BUILD_CONTEXT/.agents/skills/odoo-testcontainers/unit
+    mkdir -p "$UNIT_CONTEXT"
+    cp -R "$SKILL_DIR/unit/scripts" "$UNIT_CONTEXT/scripts"
+    cp -R "$SKILL_DIR/unit/examples" "$UNIT_CONTEXT/examples"
+    DOCKERFILE=$TEMP_BUILD_CONTEXT/Dockerfile
+    BUILD_CONTEXT=$TEMP_BUILD_CONTEXT
+    CONTAINER_RUNNER=/opt/odoo-testcontainers/unit/scripts/run_tests.py
+fi
 
 if [ -z "$HOST_REPO" ]; then HOST_REPO=$REPO_DIR; fi
 case "$HOST_REPO" in
@@ -149,9 +178,9 @@ set --
 if [ -n "$CONTAINER_PYTHONPATH" ]; then
     docker run --rm --network none --memory 512m --env "PYTHONPATH=$CONTAINER_PYTHONPATH" \
         --mount "type=bind,source=$HOST_REPO,target=/workspace,readonly" --workdir /workspace \
-        --entrypoint python3 "$IMAGE" -B /workspace/.agents/skills/odoo-testcontainers/unit/scripts/run_tests.py "$@"
+        --entrypoint python3 "$IMAGE" -B "$CONTAINER_RUNNER" "$@"
 else
     docker run --rm --network none --memory 512m \
         --mount "type=bind,source=$HOST_REPO,target=/workspace,readonly" --workdir /workspace \
-        --entrypoint python3 "$IMAGE" -B /workspace/.agents/skills/odoo-testcontainers/unit/scripts/run_tests.py "$@"
+        --entrypoint python3 "$IMAGE" -B "$CONTAINER_RUNNER" "$@"
 fi
