@@ -2,19 +2,34 @@
 
 Agent Skills for developing, testing, and documenting Odoo addons.
 
+The Odoo skills are maintained in the [GitHub repository](https://github.com/agusramdan/skills), under [`skills/`](https://github.com/agusramdan/skills/tree/main/skills).
+
 ## Install
 
-Each skill is a complete directory under `skills/`. Install the directories you need in your agent's global skills directory. For agents using `.agents`, the global directory is `~/.agents/skills/`.
+Install the skills with the [`skills` CLI](https://www.skills.sh/docs/cli), which runs through `npx` and does not need a separate install. Node.js and npm are required.
 
-For a fresh global install, run this from the repository root:
+### Install globally
+
+Run this from any directory to make the skills available across projects:
 
 ```sh
-mkdir -p ~/.agents/skills
-cp -a skills/odoo-acceptance skills/odoo-devenv \
-  skills/odoo-testcontainers skills/odoo-user-guide ~/.agents/skills/
+npx skills add agusramdan/skills \
+  --skill odoo-acceptance odoo-devenv odoo-testcontainers odoo-user-guide \
+  --global
 ```
 
-Keep each directory intact so its references, scripts, and templates remain beside `SKILL.md`. Before updating a skill that already exists globally, review its local changes and sync it intentionally.
+The CLI installs the skills for the selected agent. Add `--agent codex` to target Codex explicitly.
+
+### Install into an Odoo project
+
+To make the skills available only in one project, run this from the root of the Odoo project:
+
+```sh
+npx skills add agusramdan/skills \
+  --skill odoo-acceptance odoo-devenv odoo-testcontainers odoo-user-guide
+```
+
+Project scope is the default. Commit the installed skill files and `skills-lock.json` in the Odoo project to share the selected versions with collaborators.
 
 Invoke a skill through your agent's skill interface. For example, from inside the target Git worktree:
 
