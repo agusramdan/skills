@@ -86,6 +86,9 @@ def doctor(repo, version, module=None, config=None, overrides=None, dockerfile=N
         if default_source == 'skill':
             build_root = pathlib.Path(build_context).resolve() if build_context else root
             build_paths.append(build_root / 'requirements.txt')
+            optional_test_requirements = build_root / 'test-requirements.txt'
+            if optional_test_requirements.exists():
+                build_paths.append(optional_test_requirements)
             if selected_mode in ('unit', 'integration') or (selected_mode == 'browser' and remote_browser):
                 unit_root = root_skill / 'unit'
                 build_paths.append(unit_root / 'examples' / 'requirements.txt')

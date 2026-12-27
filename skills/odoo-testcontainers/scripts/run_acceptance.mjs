@@ -536,6 +536,25 @@ async function buildOdooImage(tag, dockerfile, repo, labels, timeoutMs, customDo
   try {
     await fs.copyFile(dockerfile, path.join(context, 'Dockerfile'));
     await fs.copyFile(path.join(repo, 'requirements.txt'), path.join(context, 'requirements.txt'));
+    try {
+      await fs.copyFile(path.join(repo, 'test-requirements.txt'), path.join(context, 'test-requirements.txt'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    try {
+      const dependencyRequirements = await readRegularFile(
+        path.join(repo, '.runtime', 'oca-dependencies', 'requirements.txt'),
+      );
+      const stagedRequirements = path.join(context, 'test-requirements.txt');
+      let projectRequirements = '';
+      try { projectRequirements = await fs.readFile(stagedRequirements, 'utf8'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const combinedRequirements = [projectRequirements.trimEnd(), dependencyRequirements.trimEnd()]
+        .filter(Boolean).join('\n');
+      await fs.writeFile(stagedRequirements, combinedRequirements ? `${combinedRequirements}\n` : '');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
     const unitRoot = path.join(SKILL_ROOT, 'unit');
     const unitContext = path.join(context, '.agents', 'skills', 'odoo-testcontainers', 'unit');
     await fs.mkdir(unitContext, { recursive: true });
@@ -922,6 +941,15 @@ async function main() {
       return 2;
     }
     options.odooVersion = caseMetadata.version;
+    const dependencySync = await run('bash', [
+      path.join(SKILL_ROOT, 'lib', 'sync_oca_dependencies.sh'),
+      repo, caseMetadata.version,
+    ], { timeout: Math.min(options.timeout * 1000, 600_000) });
+    const dependencyPaths = dependencySync.stdout.split(/\r?\n/).filter(Boolean)
+      .map((name) => path.join(repo, '.runtime', 'oca-dependencies', 'repos', name));
+    projectSettings.addonPaths = await resolveAddonPaths(
+      repo, [...projectSettings.addonPaths, ...dependencyPaths],
+    );
     if (caseMetadata.actors.length === 0) throw new Error('approved acceptance spec must declare at least one UI actor');
     actorCredentials = Object.fromEntries(caseMetadata.actors.map(({ username }) => [username, crypto.randomBytes(24).toString('base64url')]));
     sensitiveValues.push(...Object.values(actorCredentials));

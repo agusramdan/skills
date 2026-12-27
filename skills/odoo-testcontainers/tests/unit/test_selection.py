@@ -39,6 +39,36 @@ class SelectionTests(unittest.TestCase):
                 self.assertTrue(is_default)
                 self.assertEqual(source, 'skill')
 
+    def test_skill_build_context_stages_optional_test_requirements(self):
+        import tempfile
+        from lib.dockerfile_selection import skill_build_context
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            (repo / 'requirements.txt').write_text('base-package\n')
+            skill = root / 'installed' / 'odoo-testcontainers'
+            dockerfile = skill / 'dockerfiles' / '16' / 'Dockerfile'
+            dockerfile.parent.mkdir(parents=True)
+            dockerfile.write_text('FROM example\n')
+            for directory_name in ('scripts', 'examples'):
+                (skill / 'unit' / directory_name).mkdir(parents=True)
+
+            optional = repo / 'test-requirements.txt'
+            for present in (False, True):
+                with self.subTest(present=present):
+                    if present:
+                        optional.write_text('test-package\n')
+                    else:
+                        optional.unlink(missing_ok=True)
+                    with skill_build_context(repo, dockerfile) as (context, staged_dockerfile):
+                        self.assertEqual(staged_dockerfile, 'Dockerfile')
+                        self.assertEqual((context / 'requirements.txt').read_text(), 'base-package\n')
+                        staged_optional = context / 'test-requirements.txt'
+                        self.assertEqual(staged_optional.is_file(), present)
+                        if present:
+                            self.assertEqual(staged_optional.read_text(), 'test-package\n')
+
     def test_remote_browser_uses_shared_versioned_dockerfile(self):
         import tempfile
         from lib.dockerfile_selection import default_dockerfile

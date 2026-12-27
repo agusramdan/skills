@@ -87,6 +87,27 @@ class DoctorModeTests(unittest.TestCase):
                 if mode in ('unit', 'integration', 'browser'):
                     self.assertEqual(result['details']['build']['status'], 'not_built')
 
+    def test_optional_test_requirements_are_checked_when_present(self):
+        optional = self.repo / 'test-requirements.txt'
+        result = doctor.doctor(self.repo, '13', mode='integration')
+        self.assertTrue(result['checks']['build_inputs'])
+        self.assertNotIn(str(optional), result['details']['build']['missing_inputs'])
+        optional.write_text('test-package\n')
+        result = doctor.doctor(self.repo, '13', mode='integration')
+        self.assertTrue(result['checks']['build_inputs'])
+        self.assertNotIn(str(optional), result['details']['build']['missing_inputs'])
+        original_is_file = pathlib.Path.is_file
+
+        def optional_file_is_missing(path):
+            if path == optional:
+                return False
+            return original_is_file(path)
+
+        with patch.object(pathlib.Path, 'is_file', optional_file_is_missing):
+            result = doctor.doctor(self.repo, '13', mode='integration')
+        self.assertFalse(result['checks']['build_inputs'])
+        self.assertIn(str(optional), result['details']['build']['missing_inputs'])
+
     def test_ambiguous_configured_dependency_blocks_doctor(self):
         target = self.repo / 'demo'
         target.mkdir()

@@ -54,12 +54,29 @@ def skill_build_context(repo, dockerfile, base_context=None):
     base = pathlib.Path(base_context).resolve() if base_context else repo
     source_dockerfile = pathlib.Path(dockerfile).resolve()
     skill = source_dockerfile.parents[2]
-    if source_dockerfile.is_relative_to(base) and skill.is_relative_to(base):
+    dependency_requirements = repo / '.runtime' / 'oca-dependencies' / 'requirements.txt'
+    has_dependency_requirements = dependency_requirements.exists()
+    if has_dependency_requirements and (dependency_requirements.is_symlink() or not dependency_requirements.is_file()):
+        raise ValueError('invalid repository dependency requirements')
+    if (source_dockerfile.is_relative_to(base) and skill.is_relative_to(base)
+            and not has_dependency_requirements):
         yield base, source_dockerfile.relative_to(base).as_posix()
         return
     with tempfile.TemporaryDirectory(prefix='odoo-testcontainers-build-') as temporary:
         context = pathlib.Path(temporary)
         shutil.copy2(base / 'requirements.txt', context / 'requirements.txt')
+        test_requirements = base / 'test-requirements.txt'
+        if test_requirements.is_file():
+            shutil.copy2(test_requirements, context / 'test-requirements.txt')
+        if has_dependency_requirements:
+            staged_requirements = context / 'test-requirements.txt'
+            if staged_requirements.is_file():
+                with staged_requirements.open('a', encoding='utf-8') as output:
+                    if output.tell():
+                        output.write('\n')
+                    output.write(dependency_requirements.read_text(encoding='utf-8'))
+            else:
+                shutil.copy2(dependency_requirements, staged_requirements)
         staged_dockerfile = context / source_dockerfile.name
         shutil.copy2(source_dockerfile, staged_dockerfile)
         if source_dockerfile.name == 'Dockerfile':

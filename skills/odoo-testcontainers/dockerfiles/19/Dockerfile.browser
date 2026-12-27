@@ -1,5 +1,10 @@
 FROM odoo:19.0
-COPY requirements.txt /tmp/addons-requirements.txt
+COPY *requirements.txt /tmp/
 USER root
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium python3-websocket && rm -rf /var/lib/apt/lists/* && (python3 -m pip install --break-system-packages --no-cache-dir -r /tmp/addons-requirements.txt || python3 -m pip install --no-cache-dir -r /tmp/addons-requirements.txt)
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium python3-websocket && rm -rf /var/lib/apt/lists/* \
+    && if [ -f /tmp/test-requirements.txt ] && grep -Eq '^[[:space:]]*[^#[:space:]]' /tmp/test-requirements.txt; then \
+         (python3 -m pip install --break-system-packages --no-cache-dir -r /tmp/requirements.txt -r /tmp/test-requirements.txt || python3 -m pip install --no-cache-dir -r /tmp/requirements.txt -r /tmp/test-requirements.txt); \
+       else \
+         (python3 -m pip install --break-system-packages --no-cache-dir -r /tmp/requirements.txt || python3 -m pip install --no-cache-dir -r /tmp/requirements.txt); \
+       fi
 USER odoo
