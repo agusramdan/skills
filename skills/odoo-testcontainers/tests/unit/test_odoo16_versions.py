@@ -46,10 +46,16 @@ class VersionSelectionTest(unittest.TestCase):
                         self.assertIn('ARG ODOO_BASE_IMAGE=odoo:%s.0' % version, content)
                         self.assertIn('FROM ${ODOO_BASE_IMAGE}', content)
                         self.assertIn('.agents/skills/odoo-testcontainers/unit/examples/requirements.txt', content)
+                        self.assertIn('COPY *requirements.txt /tmp/', content)
+                        self.assertIn('/tmp/test-requirements.txt', content)
+                        self.assertIn('/tmp/unit-test-requirements.txt', content)
                     elif version == '13':
                         self.assertIn('FROM odoo:13.0@sha256:', content)
                     else:
                         self.assertIn('FROM odoo:%s.0' % version, content)
+                    if mode == 'browser':
+                        self.assertIn('COPY *requirements.txt /tmp/', content)
+                        self.assertIn('/tmp/test-requirements.txt', content)
 
             browser_odoo, _, source = default_dockerfile(
                 repo, 'browser', remote_browser=True, version=version,

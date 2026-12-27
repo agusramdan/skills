@@ -41,6 +41,8 @@ def load_config(repo, explicit=None, overrides=None):
     if set(overrides or {}) - DEFAULTS.keys():
         raise ValueError('unsupported configuration override')
     result.update({k: v for k, v in (overrides or {}).items() if v is not None})
+    if result['odoo_version'] not in ODOO_VERSIONS:
+        raise ValueError('unsupported version')
     postgres_explicit = postgres_explicit or (overrides or {}).get('postgres_version') is not None
     if not postgres_explicit and result['odoo_version'] in ODOO_VERSIONS:
         result['postgres_version'] = default_postgres(result['odoo_version'])
@@ -48,6 +50,9 @@ def load_config(repo, explicit=None, overrides=None):
         raise ValueError('unsupported version')
     if not isinstance(result['addon_paths'], list):
         raise ValueError('invalid Odoo addon paths')
+    from .repository_dependencies import sync_dependency_repositories
+    dependency_paths = sync_dependency_repositories(root, result['odoo_version'])
+    result['addon_paths'].extend(dependency_paths)
     addon_paths = []
     for configured_path in result['addon_paths']:
         if not isinstance(configured_path, str) or not configured_path:

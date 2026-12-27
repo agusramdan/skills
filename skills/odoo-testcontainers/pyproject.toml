@@ -19,3 +19,6 @@ packages = ["odoo_testcontainers", "odoo_testcontainers.scripts", "odoo_testcont
 odoo_testcontainers = "odoo_testcontainers"
 "odoo_testcontainers.scripts" = "scripts"
 "odoo_testcontainers.lib" = "lib"
+
+[tool.setuptools.package-data]
+"odoo_testcontainers.lib" = ["sync_oca_dependencies.sh"]
