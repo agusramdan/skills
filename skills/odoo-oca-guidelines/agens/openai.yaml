@@ -1,0 +1,5 @@
+interface:
+  display_name: "Odoo OCA Guidelines"
+  short_description: "Apply OCA conventions to Odoo addon development and review."
+policy:
+  allow_implicit_invocation: false
