@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "odoo-testcontainers"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["testcontainers==4.14.1", "PyYAML==6.0.3"]
+
+[project.scripts]
+odoo-testcontainers = "odoo_testcontainers.scripts.run_test:main"
+odoo-testcontainers-doctor = "odoo_testcontainers.scripts.doctor:main"
+
+[tool.setuptools]
+packages = ["odoo_testcontainers", "odoo_testcontainers.scripts", "odoo_testcontainers.lib"]
+
+[tool.setuptools.package-dir]
+odoo_testcontainers = "odoo_testcontainers"
+"odoo_testcontainers.scripts" = "scripts"
+"odoo_testcontainers.lib" = "lib"

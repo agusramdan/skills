@@ -1,0 +1,3 @@
+interface:
+  display_name: "Odoo Testcontainers"
+  short_description: "This skill is designed to facilitate testing for Odoo applications using Testcontainers. It provides a set of tools and functionalities to automate the testing process, ensuring that the application meets the specified requirements and behaves as expected."
