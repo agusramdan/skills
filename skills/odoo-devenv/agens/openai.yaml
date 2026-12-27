@@ -1,0 +1,5 @@
+interface:
+  display_name: "Odoo Development Environment"
+  short_description: "This skill is designed to facilitate development and testing for Odoo applications. It provides a set of tools and functionalities to automate the development process, ensuring that the application meets the specified requirements and behaves as expected."
+policy:
+  allow_implicit_invocation: false
