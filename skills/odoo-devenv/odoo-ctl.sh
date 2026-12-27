@@ -308,16 +308,120 @@ URL="http://$ALIAS:8069"          # primary URL from within ADE
 LOCAL="http://127.0.0.1:$PORT"    # Windows browser access through an SSH tunnel
 URLIP="http://$IP:8069"           # Windows browser access over the VPS/VPN network
 
+sync_addon_repositories() {
+  local major names_output repo_name repo_dir addon_dir addon_name staging addons_dir dependency_root repos_root path requirements_file requirements_staging repository_requirements
+  local -a repo_names=()
+
+  major="$(sed -nE 's/^(ARG ODOO_BASE_IMAGE=)?(FROM )?odoo:([0-9]+)\.0.*$/\3/p' Dockerfile | head -n 1)"
+  [[ "$major" =~ ^(13|14|15|16|17|18|19|20)$ ]] || {
+    echo "ERROR: cannot determine the Odoo major version from Dockerfile." >&2
+    return 1
+  }
+
+  dependency_root="$ROOT/.runtime/oca-dependencies"
+  repos_root="$dependency_root/repos"
+  addons_dir="$dependency_root/addons"
+  for path in "$ROOT/.runtime" "$dependency_root" "$repos_root" "$addons_dir"; do
+    [ ! -L "$path" ] || {
+      echo "ERROR: managed dependency path is a symlink: $path" >&2
+      return 1
+    }
+  done
+
+  if ! names_output="$(bash "$SCRIPT_DIR/scripts/sync_oca_dependencies.sh" "$ROOT" "$major")"; then
+    return 1
+  fi
+  if [ -n "$names_output" ]; then
+    while IFS= read -r repo_name; do
+      [ -n "$repo_name" ] && repo_names+=("$repo_name")
+    done <<< "$names_output"
+  fi
+
+  mkdir -p "$repos_root"
+  requirements_file="$dependency_root/requirements.txt"
+  [ ! -L "$requirements_file" ] || {
+    echo "ERROR: managed requirements path is a symlink: $requirements_file" >&2
+    return 1
+  }
+  requirements_staging="$(mktemp "$dependency_root/.requirements.next.XXXXXX")"
+  for repo_name in "${repo_names[@]}"; do
+    repository_requirements="$repos_root/$repo_name/requirements.txt"
+    [ -e "$repository_requirements" ] || continue
+    [ -f "$repository_requirements" ] && [ ! -L "$repository_requirements" ] || {
+      echo "ERROR: repository requirements must be a regular file: $repository_requirements" >&2
+      rm -f -- "$requirements_staging"
+      return 1
+    }
+    cat "$repository_requirements" >> "$requirements_staging"
+    printf '\n' >> "$requirements_staging"
+  done
+  mv -f -- "$requirements_staging" "$requirements_file"
+
+  staging="$(mktemp -d "$dependency_root/.addons.next.XXXXXX")"
+  for repo_name in "${repo_names[@]}"; do
+    repo_dir="$repos_root/$repo_name"
+    [ -d "$repo_dir" ] && [ ! -L "$repo_dir" ] || {
+      echo "ERROR: synced addon repository is missing: $repo_name" >&2
+      rm -rf -- "$staging"
+      return 1
+    }
+    for addon_dir in "$repo_dir"/*; do
+      [ -d "$addon_dir" ] || continue
+      if [ -f "$addon_dir/__manifest__.py" ] || [ -f "$addon_dir/__openerp__.py" ]; then
+        [ ! -L "$addon_dir" ] || {
+          echo "ERROR: addon directory is a symlink: $addon_dir" >&2
+          rm -rf -- "$staging"
+          return 1
+        }
+        addon_name="$(basename "$addon_dir")"
+        [[ "$addon_name" =~ ^[a-z][a-z0-9_]*$ ]] || continue
+        if [ -e "$staging/$addon_name" ] || [ -L "$staging/$addon_name" ]; then
+          echo "ERROR: duplicate addon $addon_name in dependency repositories." >&2
+          rm -rf -- "$staging"
+          return 1
+        fi
+        ln -s "../repos/$repo_name/$addon_name" "$staging/$addon_name"
+      fi
+    done
+  done
+
+  if [ -e "$addons_dir" ]; then
+    [ -d "$addons_dir" ] || {
+      echo "ERROR: managed addon path is not a directory: $addons_dir" >&2
+      rm -rf -- "$staging"
+      return 1
+    }
+    if [ -n "$(find "$addons_dir" -mindepth 1 -maxdepth 1 ! -type l -print -quit)" ]; then
+      echo "ERROR: managed addon path contains user files: $addons_dir" >&2
+      rm -rf -- "$staging"
+      return 1
+    fi
+    shopt -s dotglob nullglob
+    for addon_dir in "$addons_dir"/*; do
+      [ -L "$addon_dir" ] && rm -- "$addon_dir"
+    done
+    shopt -u dotglob nullglob
+    rmdir "$addons_dir"
+  fi
+  mv "$staging" "$addons_dir"
+  if [ "${#repo_names[@]}" -gt 0 ]; then
+    echo "Synced addon repositories: ${repo_names[*]}"
+  fi
+}
+
 # Run Odoo CLI commands inside the service container, starting it if needed.
 # Use compose exec to avoid port and static IP conflicts from compose run.
 
 ensure_odoo_up() {
+  local was_running=true
   if ! docker compose $ENV ps --status running --services 2>/dev/null | grep -qx odoo; then
-    docker compose $ENV up -d odoo >/dev/null 2>&1
-    sleep 3
+    was_running=false
   fi
+  docker compose $ENV up -d --build odoo >/dev/null 2>&1
+  [ "$was_running" = true ] || sleep 3
 }
 odoo_cli() {
+  sync_addon_repositories
   ensure_odoo_up
   docker compose $ENV exec -T odoo \
     odoo -c /etc/odoo/odoo.conf --db_host=db --db_user=$DB_USER --db_password=$DB_PASS \
@@ -338,7 +442,8 @@ case "$1" in
     echo "$DB_NAME"
     ;;
   start)
-    docker compose $ENV up -d
+    sync_addon_repositories
+    docker compose $ENV up -d --build
     echo "UP  -> $URL"
     banner
     ;;
@@ -351,7 +456,8 @@ case "$1" in
     echo "DOWN (volume DB dihapus)"
     ;;
   restart)
-    docker compose $ENV restart odoo
+    sync_addon_repositories
+    docker compose $ENV up -d --build --force-recreate odoo
     ;;
   status)
     docker compose $ENV ps

@@ -38,7 +38,7 @@ The skill and helper can be installed globally, separately from each project. Fr
 ~/.agents/skills/odoo-devenv/odoo-ctl.sh init
 ```
 
-`setup` creates `Dockerfile`, `compose.yaml`, `odoo.conf`, `requirements.txt`, and `.env.compose` in the active worktree root. It derives `STACK_NAME` and `STACK_ALIAS` from the worktree, chooses an IP and port pair not reserved by other worktree env files or listening local ports, and uses the host-side path reported by `findmnt` when available. It also checks the `paseo_default` network when Docker permits inspection. The Odoo 16 requirements file contains this repository's existing Python dependencies; the other version templates start without package entries and can be customized. The Dockerfile installs packages from this file when it contains requirements. Setup may inspect Docker network state but does not start services or initialize Odoo. Review the generated values before running another command. The helper writes `.env.compose` with mode `0600`.
+`setup` creates `Dockerfile`, `compose.yaml`, `odoo.conf`, `requirements.txt`, and `.env.compose` in the active worktree root. It derives `STACK_NAME` and `STACK_ALIAS` from the worktree, chooses an IP and port pair not reserved by other worktree env files or listening local ports, and uses the host-side path reported by `findmnt` when available. It also checks the `paseo_default` network when Docker permits inspection. The Odoo 16 requirements file contains this repository's existing Python dependencies; the other version templates start without package entries and can be customized. The Dockerfile installs packages from this file and from an optional repository-root `test-requirements.txt` when present. Setup does not create `test-requirements.txt`. Setup may inspect Docker network state but does not start services or initialize Odoo. Review the generated values before running another command. The helper writes `.env.compose` with mode `0600`.
 
 If one or more target files already exist, the helper lists their names and asks once: `Overwrite all? [y/N]`. The default is no. A no, empty answer, EOF, or non-interactive invocation makes no changes. A yes replaces all existing targets and creates missing ones.
 
@@ -47,6 +47,8 @@ After reviewing the generated values, the first `init` starts the stack, creates
 The database name is derived automatically from the worktree folder name (the branch slug); no database-name edit is needed.
 
 ## Command reference
+
+Before Odoo commands that start or use the stack, `odoo-ctl` reads root `oca_dependencies.txt` and `dependencies.txt`, checks out each listed repository under `.runtime/oca-dependencies/repos/`, and exposes its addon directories to Odoo. Use one repository per line as `repo-name [git-url [branch [commit]]]`; blank lines and `#` comments are ignored. The URL defaults to `https://github.com/OCA/<repo-name>.git` and the branch defaults to the configured Odoo major plus `.0`. Both files are merged, and conflicting entries for the same repository stop the command. Repository `requirements.txt` files are combined and installed by the generated Dockerfile.
 
 | Command | Behavior |
 |---|---|
