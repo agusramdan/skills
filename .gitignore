@@ -179,4 +179,14 @@ cython_debug/
 #  exclude from AI features like autocomplete and code analysis. Recommended for sensitive data
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
+
+# The skill's Node.js support layer is source, not a Python build directory.
+!skills/odoo-testcontainers/lib/
+skills/odoo-testcontainers/lib/*
+!skills/odoo-testcontainers/lib/*.mjs
+!skills/odoo-acceptance/lib/
+skills/odoo-acceptance/lib/*
+!skills/odoo-acceptance/lib/*.mjs
+!skills/odoo-acceptance/lib/*.sh
+.runtime/
 .cursorindexingignore

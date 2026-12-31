@@ -14,7 +14,7 @@ Run this from any directory to make the skills available across projects:
 
 ```sh
 npx skills add agusramdan/skills \
-  --skill odoo-acceptance odoo-devenv odoo-oca-guidelines odoo-testcontainers odoo-user-guide \
+  --skill odoo-acceptance odoo-devenv odoo-oca-guidelines odoo-test odoo-testcontainers odoo-user-guide \
   --global
 ```
 
@@ -26,7 +26,7 @@ To make the skills available only in one project, run this from the root of the 
 
 ```sh
 npx skills add agusramdan/skills \
-  --skill odoo-acceptance odoo-devenv odoo-oca-guidelines odoo-testcontainers odoo-user-guide
+  --skill odoo-acceptance odoo-devenv odoo-oca-guidelines odoo-test odoo-testcontainers odoo-user-guide
 ```
 
 Project scope is the default. Commit the installed skill files and `skills-lock.json` in the Odoo project to share the selected versions with collaborators.
@@ -43,10 +43,11 @@ This creates the Odoo 16 worktree scaffold. It does not start services. See the 
 
 | Skill | Use it for | Documentation |
 |---|---|---|
-| [`odoo-acceptance`](skills/odoo-acceptance/SKILL.md) | Authoring, reviewing, and approving per-addon Odoo UI acceptance cases with paired Playwright tests. Run approved cases with `odoo-testcontainers`. | [Case format](skills/odoo-acceptance/references/testcase-format.md) |
+| [`odoo-acceptance`](skills/odoo-acceptance/SKILL.md) | Authoring, reviewing, approving, and running per-addon Odoo UI acceptance cases with a native Docker and Playwright runner. | [Case format](skills/odoo-acceptance/references/testcase-format.md) |
 | [`odoo-devenv`](skills/odoo-devenv/SKILL.md) | Scaffolding and managing a worktree-specific Odoo development stack. Templates cover Odoo 13–20; this repository validates Odoo 16. | [Worktree guide](skills/odoo-devenv/references/worktree-guide.md) |
 | [`odoo-oca-guidelines`](skills/odoo-oca-guidelines/SKILL.md) | Applying OCA contribution conventions to Odoo addon code, tests, dependencies, and pull request reviews. | [Official OCA guide](https://github.com/OCA/odoo-community.org/blob/master/website/Contribution/CONTRIBUTING.rst) |
-| [`odoo-testcontainers`](skills/odoo-testcontainers/SKILL.md) | Running isolated addon unit, integration, and acceptance tests with Docker and PostgreSQL. | [Runner guide](skills/odoo-testcontainers/README.md) |
+| [`odoo-test`](skills/odoo-test/SKILL.md) | Running Odoo addon installation and integration tests directly with Docker CLI and PostgreSQL, without Testcontainers. | — |
+| [`odoo-testcontainers`](skills/odoo-testcontainers/SKILL.md) | Running isolated addon unit and integration tests with Docker and PostgreSQL; its acceptance command is a compatibility wrapper. | [Runner guide](skills/odoo-testcontainers/README.md) |
 | [`odoo-user-guide`](skills/odoo-user-guide/SKILL.md) | Writing source-grounded operational guides for an Odoo feature, addon, or repository. | — |
 
 ## Repository checks

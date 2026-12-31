@@ -26,3 +26,12 @@ jobs:
 
       - name: Check frontmatter
         run: npm run check-frontmatter
+
+      - name: Node unit tests
+        run: node --test skills/odoo-acceptance/tests/*.mjs skills/odoo-test/tests/*.mjs skills/odoo-testcontainers/tests/unit/*.mjs
+
+      - name: Bash syntax
+        run: bash -n skills/odoo-test/scripts/run_test.sh skills/odoo-testcontainers/scripts/run_docker_fallback.sh skills/odoo-devenv/odoo-ctl.sh skills/odoo-acceptance/lib/sync_oca_dependencies.sh
+
+      - name: Odoo config generator tests
+        run: python3 skills/odoo-devenv/tests/test_testcontainers_config.py
