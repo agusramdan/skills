@@ -14,7 +14,7 @@ Use this skill to manage the Odoo development stack belonging to the active Git 
 3. `setup` writes only `Dockerfile`, `compose.yaml`, `odoo.conf`, `requirements.txt`, and `.env.compose` at the active worktree root. It generates worktree-specific stack and alias names, allocates an IP and port pair from local reservations, and maps the worktree path through `findmnt` when available. It may inspect the `paseo_default` Docker network but never starts Docker services or initializes Odoo. If any target exists, the helper lists its filename and asks one `Overwrite all? [y/N]` question. Do not answer yes without the user's explicit approval; no, empty input, EOF, or non-interactive use must leave every target unchanged.
    An optional repository-root `test-requirements.txt` is installed by the generated Dockerfile when present; setup does not create it.
 4. After setup, review the generated values in `.env.compose`. The helper creates this file with mode `0600`. Never print credentials or copy them into chat.
-5. For every command other than `setup`, require `.env.compose`, `compose.yaml`, and `odoo.conf` at the root. Check only non-secret env values and ensure `STACK_NAME`, `STACK_ALIAS`, `PASEO_IP`, ports, and `HOST_PROJECT_PATH` are filled and unique to this worktree. If a required file is missing or a value is absent or collides with another stack, stop and explain what needs to be fixed.
+5. For stack commands, require `.env.compose`, `compose.yaml`, and `odoo.conf` at the root. Check only non-secret env values and ensure `STACK_NAME`, `STACK_ALIAS`, `PASEO_IP`, ports, and `HOST_PROJECT_PATH` are filled and unique to this worktree. The `testcontainers-config` and `acceptance-config` commands operate independently of the Odoo Compose scaffold.
 
 The setup steps and required values are documented in [`references/worktree-guide.md`](references/worktree-guide.md). Keep the root `.env.compose` private and untracked; the bundled template files under `templates/` are tracked.
 
@@ -45,6 +45,10 @@ Run the helper for stack operations so it consistently selects the current workt
 | Command | Behavior |
 |---|---|
 | `setup <13|13.0|...|20|20.0>` | Creates five root scaffold files from that version's template, including an automatically populated `.env.compose`. If any target exists, requires one interactive overwrite confirmation. May inspect `paseo_default`; does not start Docker services or initialize Odoo. |
+| `testcontainers-config <13|13.0|...|20|20.0>` | Creates `.odoo-testcontainers.yaml` with Odoo/PostgreSQL versions and the Docker-visible worktree path from `findmnt`. Fails without changing an existing file. |
+| `testcontainers-config update <13|13.0|...|20|20.0>` | Prompts to add or replace each generated config key individually. The default is to keep the current value. Requires an interactive terminal. |
+| `acceptance-config` | Creates `.odoo-acceptance.yaml` with acceptance runtime, addon-path, and report defaults. It omits `postgres.version`, so the runner uses each approved case's Odoo version minus two. Fails without changing an existing file. |
+| `acceptance-config update [--postgres-version 10..18]` | Prompts per managed key and updates only accepted values. PostgreSQL is offered only when an explicit version is supplied; without it the command does not add or change that key. Requires an interactive terminal. |
 | `dbname` | Prints the database name derived from the worktree root directory. |
 | `start` | Starts all Compose services and prints the Odoo URL. Existing database data is reused. |
 | `stop` | Stops all services and preserves volumes and database data. |
@@ -63,7 +67,13 @@ Examples:
 ```bash
 ~/.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
 ~/.agents/skills/odoo-devenv/odoo-ctl.sh upgrade addon_one
+~/.agents/skills/odoo-devenv/odoo-ctl.sh testcontainers-config 20
+~/.agents/skills/odoo-devenv/odoo-ctl.sh testcontainers-config update 20
+~/.agents/skills/odoo-devenv/odoo-ctl.sh acceptance-config
+~/.agents/skills/odoo-devenv/odoo-ctl.sh acceptance-config update --postgres-version 18
 ```
+
+The generated Testcontainers file uses `docker.host_repo_path` for the host-side bind source. Its default PostgreSQL major version is two below Odoo's (for example, Odoo 20 pairs with PostgreSQL 18). Keep the worktree-specific file local. To change an existing config, use the `update` form and accept only the keys you want changed; unselected values and other config sections are preserved.
 
 ## Impact and ambiguity
 

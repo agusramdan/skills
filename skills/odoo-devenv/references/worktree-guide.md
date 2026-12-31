@@ -40,6 +40,10 @@ The skill and helper can be installed globally, separately from each project. Fr
 
 `setup` creates `Dockerfile`, `compose.yaml`, `odoo.conf`, `requirements.txt`, and `.env.compose` in the active worktree root. It derives `STACK_NAME` and `STACK_ALIAS` from the worktree, chooses an IP and port pair not reserved by other worktree env files or listening local ports, and uses the host-side path reported by `findmnt` when available. It also checks the `paseo_default` network when Docker permits inspection. The Odoo 16 requirements file contains this repository's existing Python dependencies; the other version templates start without package entries and can be customized. The Dockerfile installs packages from this file and from an optional repository-root `test-requirements.txt` when present. Setup does not create `test-requirements.txt`. Setup may inspect Docker network state but does not start services or initialize Odoo. Review the generated values before running another command. The helper writes `.env.compose` with mode `0600`.
 
+To create a local Testcontainers config from the same worktree path mapping, run `$odoo-devenv testcontainers-config <version>`. This creates `.odoo-testcontainers.yaml` with `odoo.version`, the PostgreSQL major version two below Odoo, and `docker.host_repo_path` (for example, Odoo 20 uses PostgreSQL 18). Creation fails without changing an existing config. Use `$odoo-devenv testcontainers-config update <version>` to review each managed key and choose which values to add or replace. Each prompt defaults to keeping the existing value. This update command requires an interactive terminal and preserves unrelated config sections.
+
+To create the standalone acceptance runner config, run `$odoo-devenv acceptance-config`. It creates `.odoo-acceptance.yaml` with addon paths, timeout, log capture, cleanup, and report defaults. It omits `postgres.version`, so each approved case uses PostgreSQL two major versions below the Odoo version in its spec. Creation fails without changing an existing config. Run `$odoo-devenv acceptance-config update --postgres-version 18` to prompt for managed values and offer an explicit PostgreSQL override. Each prompt defaults to keeping the existing value. Without that option, the update does not add or change `postgres.version`; a config without that key remains case-derived. The update requires an interactive terminal and preserves unrelated config sections.
+
 If one or more target files already exist, the helper lists their names and asks once: `Overwrite all? [y/N]`. The default is no. A no, empty answer, EOF, or non-interactive invocation makes no changes. A yes replaces all existing targets and creates missing ones.
 
 After reviewing the generated values, the first `init` starts the stack, creates the database, and installs `base,web` without demo data. It prints the Odoo URL, normally `http://odoo-<slug>:8069` inside the ADE container.
@@ -53,6 +57,10 @@ Before Odoo commands that start or use the stack, `odoo-ctl` reads root `oca_dep
 | Command | Behavior |
 |---|---|
 | `setup <13|13.0|...|20|20.0>` | Creates five root runtime files, including `requirements.txt` and populated `.env.compose`, from the selected version bundle; may ask once before replacing existing files. |
+| `testcontainers-config <version>` | Creates `.odoo-testcontainers.yaml` for the selected Odoo version and Docker-visible worktree path; refuses to overwrite. |
+| `testcontainers-config update <version>` | Prompts per managed config key and updates only accepted values. |
+| `acceptance-config` | Creates `.odoo-acceptance.yaml` without a PostgreSQL override. |
+| `acceptance-config update [--postgres-version N]` | Prompts per managed key; offers PostgreSQL only with an explicit override and otherwise leaves it untouched. |
 | `dbname` | Prints the database name derived from the worktree root directory. |
 | `start` | Starts all Compose services and prints the Odoo URL. Existing database data is reused. |
 | `stop` | Stops all services and preserves volumes and database data. |
@@ -80,6 +88,8 @@ Direct shell examples:
 ```bash
 ~/.agents/skills/odoo-devenv/odoo-ctl.sh install addon_one,addon_two
 ~/.agents/skills/odoo-devenv/odoo-ctl.sh upgrade addon_one
+~/.agents/skills/odoo-devenv/odoo-ctl.sh acceptance-config
+~/.agents/skills/odoo-devenv/odoo-ctl.sh acceptance-config update --postgres-version 18
 ```
 
 The skill applies the impact rules in [`SKILL.md`](../SKILL.md): `down` and `reset` require an explicit request; ask which modules when an upgrade scope is unclear.
@@ -117,6 +127,8 @@ Global skill installation:
 Active Git worktree:
 worktree/
 ├── .env.compose           <- private, untracked, mode 0600
+├── .odoo-testcontainers.yaml <- optional local Testcontainers config
+├── .odoo-acceptance.yaml     <- optional native Docker acceptance config
 ├── compose.yaml           <- root runtime configuration
 ├── odoo.conf              <- root runtime configuration
 └── .paseo/                <- tracked stack recipe

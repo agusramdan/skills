@@ -1,6 +1,9 @@
 #!/bin/bash
 # odoo-ctl.sh - lifecycle helper for Odoo worktree stacks in Paseo ADE
 # Usage: odoo-ctl.sh setup <13|13.0|...|20|20.0>
+#        odoo-ctl.sh testcontainers-config <13|13.0|...|20|20.0>
+#        odoo-ctl.sh testcontainers-config update <13|13.0|...|20|20.0>
+#        odoo-ctl.sh acceptance-config [update [--postgres-version <10..18>]]
 #        odoo-ctl.sh start|stop|down|restart|status|init|reset|logs|dbname
 #        odoo-ctl.sh install <modules>|upgrade <modules>|update-list
 # Run from inside the target worktree; the script selects the caller's worktree.
@@ -25,7 +28,11 @@ host_project_path_for_root() {
       host_root="${BASH_REMATCH[1]}"
       relative_path="${ROOT#"$mount_target"}"
       if [ "$relative_path" != "$ROOT" ]; then
-        printf '%s%s\n' "${host_root%/}" "$relative_path"
+        relative_path="${relative_path#/}"
+        if [ -n "$relative_path" ]; then
+          host_root="${host_root%/}/$relative_path"
+        fi
+        printf '%s\n' "$host_root"
         return
       fi
     fi
@@ -261,12 +268,539 @@ setup_template() {
   echo "Created Odoo $major scaffold in $ROOT with worktree-specific .env.compose values."
 }
 
+normalize_odoo_version() {
+  case "$1" in
+    13|13.0) printf '13\n' ;;
+    14|14.0) printf '14\n' ;;
+    15|15.0) printf '15\n' ;;
+    16|16.0) printf '16\n' ;;
+    17|17.0) printf '17\n' ;;
+    18|18.0) printf '18\n' ;;
+    19|19.0) printf '19\n' ;;
+    20|20.0) printf '20\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+testcontainers_host_repo_path() {
+  local host_path="$1"
+  case "$host_path" in
+    /*) ;;
+    *) echo "ERROR: Docker host repository path must be absolute." >&2; return 1 ;;
+  esac
+  case "$host_path" in
+    *','*|*$'\n'*|*$'\r'*|*$'\t'*)
+      echo "ERROR: Docker host repository path cannot contain commas or control whitespace." >&2
+      return 1
+      ;;
+  esac
+  printf '%s\n' "$host_path"
+}
+
+yaml_single_quote() {
+  local value="$1"
+  value="${value//\'/\'\'}"
+  printf "'%s'" "$value"
+}
+
+testcontainers_config_values() {
+  local requested="$1" major host_path postgres_version yaml_host_path
+  major="$(normalize_odoo_version "$requested")" || {
+    echo "ERROR: config supports Odoo versions 13 through 20 (for example: 20 or 20.0)." >&2
+    return 1
+  }
+  host_path="$(testcontainers_host_repo_path "$(host_project_path_for_root)")" || return 1
+  postgres_version=$((major - 2))
+  yaml_host_path="$(yaml_single_quote "$host_path")"
+  printf 'odoo:\n  version: "%s"\npostgres:\n  version: "%s"\ndocker:\n  host_repo_path: %s\n' \
+    "$major" "$postgres_version" "$yaml_host_path"
+}
+
+create_testcontainers_config() {
+  local requested="$1" config_path="$ROOT/.odoo-testcontainers.yaml" temp_file
+  if [ -e "$config_path" ] || [ -L "$config_path" ]; then
+    echo "ERROR: $config_path already exists; no changes made." >&2
+    echo "Use 'testcontainers-config update <version>' to choose managed values to replace." >&2
+    return 1
+  fi
+  temp_file="$(mktemp "$ROOT/.odoo-testcontainers.yaml.XXXXXX")" || {
+    echo "ERROR: could not prepare Testcontainers config." >&2
+    return 1
+  }
+  if ! testcontainers_config_values "$requested" > "$temp_file"; then
+    rm -f -- "$temp_file"
+    return 1
+  fi
+  chmod 600 "$temp_file"
+  if ! ln -- "$temp_file" "$config_path" 2>/dev/null; then
+    rm -f -- "$temp_file"
+    echo "ERROR: $config_path already exists; no changes made." >&2
+    return 1
+  fi
+  rm -f -- "$temp_file"
+  echo "Created $config_path with the Docker-visible path for $ROOT."
+}
+
+testcontainers_config_key_state() {
+  local config_path="$1" section="$2" key="$3"
+  awk -v wanted_section="$section" -v wanted_key="$key" '
+    function trim(value) {
+      sub(/^[[:space:]]+/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      return value
+    }
+    /^[^[:space:]#]/ {
+      current = ""
+      colon = index($0, ":")
+      if (!colon) next
+      name = substr($0, 1, colon - 1)
+      rest = trim(substr($0, colon + 1))
+      if (name !~ /^[A-Za-z0-9_-]+$/) next
+      if (name == wanted_section) {
+        sections++
+        if (rest != "" && rest !~ /^#/) unsupported = 1
+        current = name
+      } else if (rest == "" || rest ~ /^#/) {
+        current = name
+      }
+      next
+    }
+    current == wanted_section && substr($0, 1, 2) == "  " && substr($0, 3, 1) !~ /[[:space:]]/ {
+      line = substr($0, 3)
+      colon = index(line, ":")
+      if (!colon) next
+      name = trim(substr(line, 1, colon - 1))
+      if (name == wanted_key) {
+        count++
+        value = trim(substr(line, colon + 1))
+      }
+    }
+    END {
+      if (unsupported || sections > 1 || count > 1) exit 2
+      if (count) printf "present\t%s\n", value
+      else print "missing"
+    }
+  ' "$config_path"
+}
+
+write_testcontainers_config_update() {
+  local config_path="$1" updates_file="$2" output_file="$3"
+  awk -F '\t' -v updates_file="$updates_file" '
+    function trim(value) {
+      sub(/^[[:space:]]+/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      return value
+    }
+    BEGIN {
+      section_order[1] = "odoo"; key_order[1] = "version"
+      section_order[2] = "postgres"; key_order[2] = "version"
+      section_order[3] = "docker"; key_order[3] = "host_repo_path"
+      while ((getline row < updates_file) > 0) {
+        count = split(row, fields, "\t")
+        if (count == 3) update[fields[1] SUBSEP fields[2]] = fields[3]
+      }
+      close(updates_file)
+    }
+    function flush(section, i, key, id) {
+      if (section == "") return
+      for (i = 1; i <= 3; i++) {
+        if (section_order[i] != section) continue
+        key = key_order[i]
+        id = section SUBSEP key
+        if ((id in update) && !(id in written)) {
+          print "  " key ": " update[id]
+          written[id] = 1
+        }
+      }
+    }
+    /^[^[:space:]#]/ {
+      current = ""
+      colon = index($0, ":")
+      name = colon ? substr($0, 1, colon - 1) : ""
+      rest = colon ? substr($0, colon + 1) : ""
+      if (name ~ /^[A-Za-z0-9_-]+$/ && (rest ~ /^[[:space:]]*$/ || rest ~ /^[[:space:]]*#/)) {
+        flush(current)
+        current = name
+        sections[name] = 1
+        print
+        next
+      }
+    }
+    current != "" && substr($0, 1, 2) == "  " && substr($0, 3, 1) !~ /[[:space:]]/ {
+      line = substr($0, 3)
+      colon = index(line, ":")
+      key = colon ? trim(substr(line, 1, colon - 1)) : ""
+      id = current SUBSEP key
+      if (id in update) {
+        print "  " key ": " update[id]
+        written[id] = 1
+        next
+      }
+    }
+    { print }
+    END {
+      flush(current)
+      previous = ""
+      for (i = 1; i <= 3; i++) {
+        section = section_order[i]
+        key = key_order[i]
+        id = section SUBSEP key
+        if ((id in update) && !(id in written)) {
+          if (!sections[section] && previous != section) print section ":"
+          print "  " key ": " update[id]
+          written[id] = 1
+          previous = section
+        } else if (sections[section]) {
+          previous = section
+        }
+      }
+    }
+  ' "$config_path" > "$output_file"
+}
+
+update_testcontainers_config() {
+  local requested="$1" config_path="$ROOT/.odoo-testcontainers.yaml"
+  local major postgres_version host_path yaml_host_path temp_dir temp_updates temp_output
+  local section key value state current answer selected=0 config_mode
+  local index
+  local -a sections=(odoo postgres docker) keys=(version version host_repo_path) values=() selected_keys=()
+
+  if [ ! -f "$config_path" ] || [ -L "$config_path" ]; then
+    echo "ERROR: $config_path must be a regular file before it can be updated." >&2
+    return 1
+  fi
+  if [ ! -t 0 ]; then
+    echo "ERROR: config updates need an interactive terminal; no changes made." >&2
+    return 1
+  fi
+  major="$(normalize_odoo_version "$requested")" || {
+    echo "ERROR: config supports Odoo versions 13 through 20 (for example: 20 or 20.0)." >&2
+    return 1
+  }
+  postgres_version=$((major - 2))
+  host_path="$(testcontainers_host_repo_path "$(host_project_path_for_root)")" || return 1
+  yaml_host_path="$(yaml_single_quote "$host_path")"
+  values=("\"$major\"" "\"$postgres_version\"" "$yaml_host_path")
+  selected_keys=(0 0 0)
+
+  for index in 0 1 2; do
+    section="${sections[$index]}"
+    key="${keys[$index]}"
+    if ! state="$(testcontainers_config_key_state "$config_path" "$section" "$key")"; then
+      echo "ERROR: config has a duplicate or unsupported $section section; no changes made." >&2
+      return 1
+    fi
+    current="${state#*$'\t'}"
+    if [[ "$state" == missing ]]; then
+      printf 'Add %s.%s = %s? [y/N] ' "$section" "$key" "${values[$index]}" >&2
+    else
+      printf 'Replace %s.%s (%s) with %s? [y/N] ' "$section" "$key" "$current" "${values[$index]}" >&2
+    fi
+    answer=
+    if ! IFS= read -r answer; then
+      printf '\nNo changes made.\n' >&2
+      return 1
+    fi
+    case "$answer" in
+      y|Y|yes|YES|Yes) ;;
+      *) continue ;;
+    esac
+    selected=$((selected + 1))
+    selected_keys[$index]=1
+  done
+
+  if [ "$selected" -eq 0 ]; then
+    echo "No changes made."
+    return 0
+  fi
+
+  temp_dir="$(mktemp -d "$ROOT/.odoo-testcontainers-update.XXXXXX")" || {
+    echo "ERROR: could not prepare config update." >&2
+    return 1
+  }
+  temp_updates="$temp_dir/updates"
+  temp_output="$temp_dir/config"
+  : > "$temp_updates"
+  for index in 0 1 2; do
+    section="${sections[$index]}"
+    key="${keys[$index]}"
+    if [ "${selected_keys[$index]}" -eq 1 ]; then
+      printf '%s\t%s\t%s\n' "$section" "$key" "${values[$index]}" >> "$temp_updates"
+    fi
+  done
+  if ! write_testcontainers_config_update "$config_path" "$temp_updates" "$temp_output"; then
+    rm -rf -- "$temp_dir"
+    echo "ERROR: could not prepare config update; no changes made." >&2
+    return 1
+  fi
+  config_mode="$(stat -c '%a' "$config_path")"
+  chmod "$config_mode" "$temp_output"
+  if ! mv -f -- "$temp_output" "$config_path"; then
+    rm -rf -- "$temp_dir"
+    echo "ERROR: could not replace $config_path; no changes made." >&2
+    return 1
+  fi
+  rm -rf -- "$temp_dir"
+  echo "Updated selected values in $config_path."
+}
+
+testcontainers_config_command() {
+  local first="${1:-}" second="${2:-}"
+  if [ "$first" = update ]; then
+    if [ "$#" -ne 2 ]; then
+      echo "Usage: $HELPER testcontainers-config update <13|13.0|...|20|20.0>" >&2
+      return 1
+    fi
+    update_testcontainers_config "$second"
+  else
+    if [ "$#" -ne 1 ]; then
+      echo "Usage: $HELPER testcontainers-config <13|13.0|...|20|20.0>" >&2
+      return 1
+    fi
+    create_testcontainers_config "$first"
+  fi
+}
+
+acceptance_config_values() {
+  cat <<'EOF'
+odoo:
+  addons_paths: []
+testing:
+  timeout_seconds: 900
+  capture_logs: false
+  keep_on_failure: false
+  check_cleanup: true
+reports:
+  directory: .runtime/test-results
+EOF
+}
+
+create_acceptance_config() {
+  local config_path="$ROOT/.odoo-acceptance.yaml" temp_file
+  if [ -e "$config_path" ] || [ -L "$config_path" ]; then
+    echo "ERROR: $config_path already exists; no changes made." >&2
+    echo "Use 'acceptance-config update' to choose managed values to replace." >&2
+    return 1
+  fi
+  temp_file="$(mktemp "$ROOT/.odoo-acceptance.yaml.XXXXXX")" || {
+    echo "ERROR: could not prepare acceptance config." >&2
+    return 1
+  }
+  if ! acceptance_config_values > "$temp_file"; then
+    rm -f -- "$temp_file"
+    echo "ERROR: could not prepare acceptance config." >&2
+    return 1
+  fi
+  chmod 600 "$temp_file"
+  if ! ln -- "$temp_file" "$config_path" 2>/dev/null; then
+    rm -f -- "$temp_file"
+    echo "ERROR: $config_path already exists; no changes made." >&2
+    return 1
+  fi
+  rm -f -- "$temp_file"
+  echo "Created $config_path."
+}
+
+normalize_postgres_version() {
+  case "$1" in
+    10|11|12|13|14|15|16|17|18) printf '%s\n' "$1" ;;
+    *) echo "ERROR: PostgreSQL version must be between 10 and 18." >&2; return 1 ;;
+  esac
+}
+
+write_acceptance_config_update() {
+  local config_path="$1" updates_file="$2" output_file="$3"
+  awk -F '\t' -v updates_file="$updates_file" '
+    function trim(value) {
+      sub(/^[[:space:]]+/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      return value
+    }
+    BEGIN {
+      while ((getline row < updates_file) > 0) {
+        count = split(row, fields, "\t")
+        if (count == 3) {
+          id = fields[1] SUBSEP fields[2]
+          update[id] = fields[3]
+          order[++update_count] = id
+          section_for[id] = fields[1]
+          key_for[id] = fields[2]
+        }
+      }
+      close(updates_file)
+    }
+    function flush(section, i, id) {
+      if (section == "") return
+      for (i = 1; i <= update_count; i++) {
+        id = order[i]
+        if (section_for[id] != section || id in written) continue
+        print "  " key_for[id] ": " update[id]
+        written[id] = 1
+      }
+    }
+    skip_children && /^ {4}/ { next }
+    skip_children { skip_children = 0 }
+    /^[^[:space:]#]/ {
+      colon = index($0, ":")
+      name = colon ? substr($0, 1, colon - 1) : ""
+      rest = colon ? substr($0, colon + 1) : ""
+      if (name ~ /^[A-Za-z0-9_-]+$/ && (rest ~ /^[[:space:]]*$/ || rest ~ /^[[:space:]]*#/)) {
+        flush(current)
+        current = name
+        sections[name] = 1
+        print
+        next
+      }
+      current = ""
+    }
+    current != "" && substr($0, 1, 2) == "  " && substr($0, 3, 1) !~ /[[:space:]]/ {
+      line = substr($0, 3)
+      colon = index(line, ":")
+      key = colon ? trim(substr(line, 1, colon - 1)) : ""
+      id = current SUBSEP key
+      if (id in update) {
+        print "  " key ": " update[id]
+        written[id] = 1
+        if (key == "addons_paths") skip_children = 1
+        next
+      }
+    }
+    { print }
+    END {
+      flush(current)
+      previous = ""
+      for (i = 1; i <= update_count; i++) {
+        id = order[i]
+        if (id in written) continue
+        section = section_for[id]
+        key = key_for[id]
+        if (!sections[section] && previous != section) print section ":"
+        print "  " key ": " update[id]
+        written[id] = 1
+        previous = section
+      }
+    }
+  ' "$config_path" > "$output_file"
+}
+
+update_acceptance_config() {
+  local config_path="$ROOT/.odoo-acceptance.yaml" postgres_override=""
+  local section key value state current answer temp_dir temp_updates temp_output config_mode selected=0
+  local index arg
+  local -a sections=(odoo testing testing testing testing reports)
+  local -a keys=(addons_paths timeout_seconds capture_logs keep_on_failure check_cleanup directory)
+  local -a values=('[]' 900 false false true "'.runtime/test-results'")
+  local -a selected_keys=(0 0 0 0 0 0)
+
+  while [ "$#" -gt 0 ]; do
+    arg="$1"
+    case "$arg" in
+      --postgres-version)
+        [ "$#" -ge 2 ] || { echo "ERROR: --postgres-version needs a value." >&2; return 1; }
+        postgres_override="$(normalize_postgres_version "$2")" || return 1
+        shift 2
+        ;;
+      --postgres-version=*)
+        postgres_override="$(normalize_postgres_version "${arg#*=}")" || return 1
+        shift
+        ;;
+      *) echo "ERROR: unknown acceptance-config update option: $arg" >&2; return 1 ;;
+    esac
+  done
+  if [ ! -f "$config_path" ] || [ -L "$config_path" ]; then
+    echo "ERROR: $config_path must be a regular file before it can be updated." >&2
+    return 1
+  fi
+  if [ ! -t 0 ]; then
+    echo "ERROR: config updates need an interactive terminal; no changes made." >&2
+    return 1
+  fi
+  if [ -n "$postgres_override" ]; then
+    sections+=(postgres)
+    keys+=(version)
+    values+=("\"$postgres_override\"")
+    selected_keys+=(0)
+  fi
+
+  for index in "${!sections[@]}"; do
+    section="${sections[$index]}"
+    key="${keys[$index]}"
+    if ! state="$(testcontainers_config_key_state "$config_path" "$section" "$key")"; then
+      echo "ERROR: config has a duplicate or unsupported $section section; no changes made." >&2
+      return 1
+    fi
+    current="${state#*$'\t'}"
+    if [[ "$state" == missing ]]; then
+      printf 'Add %s.%s = %s? [y/N] ' "$section" "$key" "${values[$index]}" >&2
+    else
+      printf 'Replace %s.%s (%s) with %s? [y/N] ' "$section" "$key" "$current" "${values[$index]}" >&2
+    fi
+    answer=
+    if ! IFS= read -r answer; then
+      printf '\nNo changes made.\n' >&2
+      return 1
+    fi
+    case "$answer" in
+      y|Y|yes|YES|Yes) selected=$((selected + 1)); selected_keys[$index]=1 ;;
+      *) ;;
+    esac
+  done
+  if [ "$selected" -eq 0 ]; then echo "No changes made."; return 0; fi
+
+  temp_dir="$(mktemp -d "$ROOT/.odoo-acceptance-update.XXXXXX")" || return 1
+  temp_updates="$temp_dir/updates"
+  temp_output="$temp_dir/config"
+  : > "$temp_updates"
+  for index in "${!sections[@]}"; do
+    [ "${selected_keys[$index]}" -eq 1 ] || continue
+    printf '%s\t%s\t%s\n' "${sections[$index]}" "${keys[$index]}" "${values[$index]}" >> "$temp_updates"
+  done
+  if ! write_acceptance_config_update "$config_path" "$temp_updates" "$temp_output"; then
+    rm -rf -- "$temp_dir"
+    echo "ERROR: could not prepare config update; no changes made." >&2
+    return 1
+  fi
+  config_mode="$(stat -c '%a' "$config_path")"
+  chmod "$config_mode" "$temp_output"
+  if ! mv -f -- "$temp_output" "$config_path"; then
+    rm -rf -- "$temp_dir"
+    echo "ERROR: could not replace $config_path; no changes made." >&2
+    return 1
+  fi
+  rm -rf -- "$temp_dir"
+  echo "Updated selected values in $config_path."
+}
+
+acceptance_config_command() {
+  if [ "${1:-}" = update ]; then
+    shift
+    update_acceptance_config "$@"
+  elif [ "$#" -eq 0 ]; then
+    create_acceptance_config
+  else
+    echo "Usage: $HELPER acceptance-config [update [--postgres-version 10|11|12|13|14|15|16|17|18]]" >&2
+    return 1
+  fi
+}
+
 if [ "${1:-}" = "setup" ]; then
   if [ "$#" -ne 2 ]; then
     echo "Usage: $HELPER setup <13|13.0|...|20|20.0>" >&2
     exit 1
   fi
   setup_template "$2"
+  exit $?
+fi
+
+if [ "${1:-}" = "testcontainers-config" ]; then
+  shift
+  testcontainers_config_command "$@"
+  exit $?
+fi
+
+if [ "${1:-}" = "acceptance-config" ]; then
+  shift
+  acceptance_config_command "$@"
   exit $?
 fi
 
