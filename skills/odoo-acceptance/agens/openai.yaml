@@ -1,5 +1,5 @@
 interface:
   display_name: "Odoo Acceptance"
-  short_description: "This skill is designed to facilitate acceptance testing for Odoo applications. It provides a set of tools and functionalities to automate the testing process, ensuring that the application meets the specified requirements and behaves as expected."
+  short_description: "Author, approve, and run Odoo UI acceptance cases with Playwright."
 policy:
   allow_implicit_invocation: false
