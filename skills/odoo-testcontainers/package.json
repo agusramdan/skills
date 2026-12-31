@@ -1,0 +1,11 @@
+{
+  "name": "odoo-testcontainers-cli",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "dependencies": {
+    "testcontainers": "12.0.0"
+  }
+}

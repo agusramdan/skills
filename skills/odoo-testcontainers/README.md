@@ -1,18 +1,20 @@
 # Odoo Testcontainers
 
-This experimental skill runs selected Odoo addon checks in disposable Docker containers. It supports isolated Python unit tests, Odoo installation and native integration tests, upgrades, Odoo `HttpCase` browser tests, pytest tests using a separate Selenium Remote server, and addon-scoped Playwright acceptance cases. Use `/odoo-testcontainers <unit|integration|acceptance> <addon> [selector]` for the common test workflow. Acceptance cases are discovered from approved specs paired with same-slug TypeScript tests and run with fresh databases.
+This experimental skill runs selected Odoo addon checks in disposable Docker containers. It supports isolated Python unit tests, Odoo installation and native integration tests, upgrades, Odoo `HttpCase` browser tests, and pytest tests using a separate Selenium Remote server. The `odoo-acceptance` skill owns addon-scoped Playwright acceptance runs. Use `/odoo-testcontainers <unit|integration> <addon> [selector]` for this skill's test workflow.
 
 Successful execution currently returns `UNKNOWN_ERROR` and exit code 1 because the runner cannot independently verify the origins and behavior of all loaded addon code. Its reports are diagnostic evidence and cannot establish a passing test gate. Read [SKILL.md](SKILL.md) for the verification, cleanup, and trust boundaries.
 
 ## Requirements and setup
 
-- Bash, the Docker CLI, a local Unix-socket Docker Engine, and enough disk and memory for the selected images. The runner checks for at least 1 GiB of available disk and memory. Host Python is not required; the CLI implementation and its dependencies run in a dedicated Docker image.
+- Bash, the Docker CLI, a local Unix-socket Docker Engine, and enough disk and memory for the selected images. The runner checks for at least 1 GiB of available disk and memory. The CLI image supplies Node.js 22.22 or later and Testcontainers for Node; unit and integration shell launchers need no host Python or Node.js. The legacy acceptance wrapper needs host Node.js and delegates to the separately installed `odoo-acceptance` skill.
 - Trusted addon code, dependencies, Dockerfiles, images, and Docker daemon. Docker access is privileged and the containers do not provide a security boundary for hostile code.
-- The global skill installation at `~/.agents/skills/odoo-testcontainers` contains the versioned Dockerfiles, unit runner, mock helpers, acceptance runner and example requirements. The selected repository supplies the addon, project configuration, and `requirements.txt` used by default image builds; a root `test-requirements.txt` is included when present.
+- The global skill installation at `~/.agents/skills/odoo-testcontainers` contains the versioned Dockerfiles, unit runner, mock helpers and example requirements. The selected repository supplies the addon, project configuration, and `requirements.txt` used by default image builds; a root `test-requirements.txt` is included when present.
 - Odoo 13 with PostgreSQL 10 has historical test evidence. Odoo 16 unit mode has been exercised; Odoo 14–20 and their other version-specific combinations remain experimental. PostgreSQL is required for every mode except `unit`. The selected PostgreSQL image must already exist. `install` and `upgrade` also require the selected local Odoo image unless `--dockerfile` is supplied.
 - Default Dockerfiles use a temporary build context populated with the selected repository's `requirements.txt`, its optional `test-requirements.txt`, and the globally installed skill assets. Custom Dockerfiles use the Dockerfile's parent directory by default; unit mode accepts `--build-context` for the requirements source. A build can access its context and the network. Built images remain in Docker's image cache.
 
-Build the CLI image once after installing the skill. This uses Docker to provide the runner's Python environment:
+The shell launchers `run_test.sh`, `doctor.sh`, and `list_sessions.sh` first use the runner image to verify that Docker can bind and read the repository path. The probe is short-lived, read-only, and has no network. Set `docker.host_repo_path` in `.odoo-testcontainers.yaml` when the Docker daemon sees the worktree under a different absolute path than the current shell. The launcher keeps the current repository path as the container target and uses this setting as the bind source. It reports a bind failure before invoking the CLI runner. Rootless Docker socket forwarding is detected automatically and needs no extra configuration. The Node acceptance runner does not use this bind mount.
+
+Build the CLI image once after installing the skill. Docker provides the runner's Node.js and Testcontainers environment:
 
 ```sh
 cd ~/.agents/skills/odoo-testcontainers
@@ -20,7 +22,7 @@ sh ./scripts/bootstrap.sh
 cd /path/to/repository
 ```
 
-Run the bootstrap again after updating the skill to rebuild the image. Remove `odoo-testcontainers/runner:0.1.0` from Docker to uninstall the CLI image. Odoo and Python tests continue to run with Python inside their test containers. The acceptance runner uses Node.js on the host.
+Run the bootstrap again after updating the skill to rebuild the image. Remove `odoo-testcontainers/runner:0.2.1` from Docker to uninstall the CLI image. Odoo and Python addon tests continue to run with Python inside their test containers. The Playwright acceptance runner uses Node.js on the host.
 
 Check the host and run the CLI from the repository root:
 
@@ -31,7 +33,7 @@ sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh \
   --repo . --module amr_service_client --mode integration
 ```
 
-Doctor accepts `--report-dir`, `--mode`, and the same image selectors as the runner: `--dockerfile`, `--odoo-image` (or `--browser-image`), `--selenium-image`, and `--selenium-dockerfile`. Specify the same mode and selectors for equivalent image and build-input checks. Without `--mode`, doctor preserves the general check for local `odoo:13.0` and `postgres:10`.
+Doctor accepts `--report-dir`, `--mode`, and the same image selectors as the runner: `--dockerfile`, `--odoo-image` (or `--browser-image`), `--selenium-image`, and `--selenium-dockerfile`. Specify the same mode and selectors for equivalent image and build-input checks. Without `--mode`, doctor preserves the general check for local `odoo:13.0` and `postgres:11`.
 
 For example, verify a separate Selenium setup with:
 
@@ -43,9 +45,9 @@ sh ~/.agents/skills/odoo-testcontainers/scripts/doctor.sh \
 
 Doctor returns boolean `checks` and `details` as JSON. `details.images` lists required local images, missing or unavailable images, and whether they were checked. `details.build` lists missing input files and indicates `not_built`: doctor does not build images, parse custom Dockerfiles, verify `.dockerignore` contents, install dependencies, or prove a build can succeed. `details.reports` contains the validated report directory and its `validated_not_written` status; doctor does not create reports. `details.suggested_actions` explains failed checks. When doctor blocks a run, the runner includes the same result under its `doctor` field. CLI argument errors and configuration validation can stop the runner before doctor is called.
 
-Memory checks use the lower of host available memory and remaining cgroup v2 memory when readable. A readable finite limit is marked `observed`. An unreadable or unlimited cgroup reading is marked `unknown_or_unlimited`. Unreadable ancestor limits can leave the observed value incomplete. Docker storage is `unknown` unless a local Docker root path can be observed. `local_path_observed` is only a filesystem observation because a Unix socket can be forwarded. Neither an unknown Docker storage location nor a local path observation proves daemon storage capacity. No build or container is started by doctor.
+Memory checks use the lower of host available memory and remaining cgroup v2 memory when readable. A readable finite limit is marked `observed`. An unreadable or unlimited cgroup reading is marked `unknown_or_unlimited`. Unreadable ancestor limits can leave the observed value incomplete. Docker storage is `unknown` unless a local Docker root path can be observed. `local_path_observed` is only a filesystem observation because a Unix socket can be forwarded. Neither an unknown Docker storage location nor a local path observation proves daemon storage capacity. The doctor process does not start Odoo or PostgreSQL; its shell launcher runs the short-lived read-only repository bind probe described above.
 
-The `scripts/run_test.sh`, `scripts/doctor.sh`, and `scripts/list_sessions.sh` entrypoints use the skill's runner image. They do not require Python on the host. UI acceptance remains a separate Node command.
+The `scripts/run_test.sh`, `scripts/doctor.sh`, and `scripts/list_sessions.sh` entrypoints use the skill's Node.js runner image. UI acceptance is owned by `odoo-acceptance` and runs separately through Node.js on the host.
 
 ## Modes
 
@@ -58,6 +60,20 @@ The `scripts/run_test.sh`, `scripts/doctor.sh`, and `scripts/list_sessions.sh` e
 | `browser` | Builds `dockerfiles/<version>/Dockerfile.browser` for Odoo `HttpCase`, or uses separate Odoo and Selenium containers when a Selenium option is given. | HttpCase requires `--test-tags`. Selenium mode runs pytest in `<addon>/tests/browser`. |
 
 Each Odoo version has one shared Dockerfile for unit and integration plus a separate browser Dockerfile for native `HttpCase`. The shared image includes addon requirements, pytest and coverage. Unit and integration use the shared skill Dockerfile; a per-mode `tests/Dockerfile.unit` or `tests/Dockerfile.integration` is not selected automatically. Use `--dockerfile` for a project-specific image. Native browser mode may use `tests/Dockerfile.browser`; remote Selenium mode uses the shared Odoo image. Install and upgrade use the selected local Odoo image unless a matching repository Dockerfile or explicit image/Dockerfile is supplied. Odoo 13 shared and browser files retain their digest-pinned base. Unit mode defaults to Python 3.7.3 for Odoo 13 and requires Python 3.8+ for later versions; `--python-version` enforces an exact version. It uses the bundled isolation hook and mock helpers; see [unit/README.md](unit/README.md).
+
+## Direct Docker fallback
+
+When Testcontainers cannot provision an integration run, use `scripts/run_docker_fallback.sh` to compare the same flow through the Docker CLI. This is a manual diagnostic path; it does not create a Testcontainers report or an independently verified test verdict. It still creates an internal Docker network, so it can distinguish a Testcontainers setup failure from a Docker daemon network failure but cannot bypass the latter. The selected Odoo and PostgreSQL images must already be local.
+
+The fallback derives a sanitized prefix from the resolved repository directory name and adds a per-run suffix to its database, network, and container names. When `--postgres-version` is omitted, it uses the Odoo major version minus two. Its cleanup removes only resources created by that invocation. Addon source is transferred with `docker cp`, so the Docker daemon does not need to bind-mount the worktree. The target module is copied automatically; use `--copy-addon` for local dependencies and `--addons-path` for addon roots outside the repository root.
+
+The primary Testcontainers runner now uses the same repository-derived prefix for its internal network. Its temporary bootstrap network uses the same prefix with a `-bootstrap` suffix. Acceptance uses that prefix for its internal and optional host network, plus its session containers.
+
+```sh
+bash ~/.agents/skills/odoo-testcontainers/scripts/run_docker_fallback.sh \
+  --repo . --module amr_testcontainers_smoke \
+  --odoo-version 20 --postgres-version 18
+```
 
 ### Additional addon sources
 
@@ -75,25 +91,9 @@ odoo:
 
 Relative paths resolve from the repository root. Roots must exist and be directories. The runner searches these roots together with the repository for manifest dependencies, then uploads the selected addon and local dependencies that the selected Odoo image does not already provide. Addon source directories are copied into the run container and are not baked into the Odoo image. An addon name found in more than one local source is ambiguous and blocks the run. Dependencies absent from local sources or already present in the image are provided by the selected Odoo image.
 
-## Playwright acceptance
+## Playwright acceptance compatibility
 
-Acceptance cases are addon-scoped. A case is runnable only when its Markdown spec is Approved and a same-slug TypeScript test exists. The Node runner discovers runnable and skipped cases per addon, uses the spec Odoo version, and accepts an optional fixture path declared in the spec. Use --list-cases to review skipped cases and their reasons.
-
-Run acceptance with the Node runner; this path does not execute a host Python runner or Python fixture. Odoo itself still needs its Python runtime. Automated and manual acceptance both read `odoo.addons_paths`, resolve the same transitive addon dependencies, inspect the selected Odoo image, and upload only the target plus local dependencies absent from that image. Automated runs keep PostgreSQL, Odoo and Playwright on an internal network. A manual run also connects Odoo to a no-NAT bridge so Docker can publish its UI on localhost while the services continue to use the internal network. The runner creates a disposable database, installs the addon, runs the addon's Node fixture through Odoo HTTP/JSON-RPC, starts Odoo, and executes the paired Playwright test. It then saves the summary and safe browser artifacts, stops Odoo, drops the database, and removes session containers/networks. Docker images remain cached. Successful output is provisional by default; `--trust-addons` is required to report `PASS` and assumes the addon code, images and Docker daemon are trusted.
-
-To inspect an approved Markdown case manually or with an interactive agent, use `--manual`. The command requires a terminal, creates the same database and fixture, binds Odoo to `127.0.0.1` on an ephemeral port by default, and prints a temporary login and marker. Its ready message includes `host_port_reachable_from_runner`; when false, the Docker host's published port is not reachable from the runner environment. Use the approved case with `playwright-cli` if the host port is reachable, then press Enter in the runner terminal to stop Odoo, drop the database and clean up. `--host-port` can select a fixed local port. The manual session is recorded as `MANUAL_SESSION`; it does not grade or approve the testcase result. The shared Planner, Generator and Healer definitions were generated with [Playwright's `init-agents`](https://playwright.dev/docs/test-agents) and bridge to the active manual session's Playwright container and its per-addon config, so Test Agents can use the internal Odoo address even when the published port is not reachable from the host. The bridge requires exactly one active manual session; set `ODOO_ACCEPTANCE_CONTAINER` when more than one is running. Test Agents use the addon's `tests/seed.spec.ts` to sign in with the temporary user, and Healer changes require human review.
-
-```sh
-# After a human reviews the case and changes its Approval field to Approved:
-node ~/.agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
-  --repo . --module amr_approval --case delegation_b_approve --trust-addons
-
-# After human approval, prepare a manual or interactive-agent session:
-node ~/.agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs \
-  --repo . --module amr_approval --case delegation_b_approve --manual
-```
-
-The Playwright container image and `@playwright/test` dependency are pinned in the addon's acceptance package. Acceptance orchestration, fixture setup, and browser tests use Node; Odoo itself still runs on its built-in Python runtime. The existing native HttpCase and Selenium browser modes remain separate and unchanged across acceptance runs.
+`odoo-acceptance` owns approved case discovery, the native Docker CLI runner, per-case config, image recipes, and automated Playwright execution. Use `node ~/.agents/skills/odoo-acceptance/scripts/run_acceptance.mjs` for current runs. The legacy `node ~/.agents/skills/odoo-testcontainers/scripts/run_acceptance.mjs` command forwards arguments to the standalone runner and accepts automated cases only. It no longer owns acceptance images, configuration, or browser sessions. See the [odoo-acceptance skill](../odoo-acceptance/SKILL.md) for setup, config, evidence, and cleanup behavior.
 
 Unit mode accepts `--coverage` and `--coverage-min` (default 70%). With
 `--trust-addons`, observed coverage totals and the interpreter version can be
@@ -187,7 +187,7 @@ Readiness checks verify the Odoo login endpoint and Selenium status, but do not 
 | `--repo PATH` | Required repository root used for addon discovery, configuration, reports, and default build contexts. |
 | `--module NAME` | Required addon technical name. |
 | `--mode MODE` | Required `unit`, `install`, `integration`, `upgrade`, or `browser`. |
-| `--odoo-version`, `--postgres-version` | Select Odoo 13–20 and PostgreSQL 10–18. Odoo defaults to 13; PostgreSQL defaults to 10 for Odoo 13 and 15 otherwise. |
+| `--odoo-version`, `--postgres-version` | Select Odoo 13–20 and PostgreSQL 10–18. PostgreSQL defaults to two major versions below the selected Odoo version. |
 | `--config PATH` | Read an explicit YAML configuration file. Otherwise use `.odoo-testcontainers.yaml` at the repository root when present. |
 | `--dockerfile PATH` | Build the Odoo or unit-test image from this file using its parent as context. Mutually exclusive with `--odoo-image` and `--browser-image`. |
 | `--build-context PATH` | Override the unit Dockerfile build context. Doctor accepts the same option. |
@@ -209,7 +209,16 @@ Readiness checks verify the Odoo login endpoint and Selenium status, but do not 
 
 ## Configuration
 
-Configuration defaults to Odoo `13`, PostgreSQL `10`, a 900-second timeout, `.runtime/test-results` for reports, `keep_on_failure: false`, `ryuk_disabled: false`, `check_cleanup: true`, and `capture_logs: false`. Version values must be strings. Unsupported keys and invalid values are rejected. CLI values override YAML values.
+Configuration defaults to Odoo `13`, PostgreSQL `11`, a 900-second timeout, `.runtime/test-results` for reports, `keep_on_failure: false`, `ryuk_disabled: false`, `check_cleanup: true`, and `capture_logs: false`. Version values must be strings. Unsupported keys and invalid values are rejected. CLI values override YAML values. The optional `docker.host_repo_path` must be an absolute path as seen by the Docker daemon and cannot contain commas or control whitespace. `odoo-devenv testcontainers-config <version>` creates a config with the detected worktree mapping; `odoo-devenv testcontainers-config update <version>` prompts per managed key and preserves unselected values.
+
+```yaml
+odoo:
+  version: "20"
+postgres:
+  version: "18"
+docker:
+  host_repo_path: '/docker-visible/worktrees/my-worktree'
+```
 
 Both `run_test.sh` and `doctor.sh` accept `--report-dir PATH`. Relative paths are interpreted from the repository root. The report directory must resolve within `.runtime/test-results` or the legacy `.test-results` directory; the latter remains available for existing configuration. Existing reports are not moved. A symlink at a selected report root is rejected. When using `.runtime/test-results`, `.runtime` must also be a real directory. As with other path validation, concurrent filesystem replacement is not prevented.
 
@@ -292,7 +301,7 @@ Tests under `tests/integration` use Docker. Verify the target image, network pol
 
 ## Agent discovery
 
-Install the skill directory at `~/.agents/skills/odoo-testcontainers` for global agent discovery. Its shell entrypoints resolve Dockerfiles, unit helpers and acceptance assets from that installation and accept the target repository through `--repo`. A project-local copy under `.agents/skills/odoo-testcontainers` is also supported.
+Install the skill directory at `~/.agents/skills/odoo-testcontainers` for global agent discovery. Its shell entrypoints resolve Dockerfiles and unit helpers from that installation and accept the target repository through `--repo`. The compatibility acceptance wrapper locates the separate `odoo-acceptance` installation. A project-local copy under `.agents/skills/odoo-testcontainers` is also supported.
 
 - Codex discovers global skills under `~/.agents/skills` and repository skills under `.agents/skills` between the working directory and Git root. Restart the session after installing or changing the skill. [Codex skills](https://developers.openai.com/codex/skills/)
 - Hermes project discovery uses `hermes skills trust /path/to/project` and a session restart. This trusts project skills generally. `hermes skills untrust /path/to/project` revokes it. The active profile can also have its own skills directory. Hermes detected but quarantined this skill in a prior security scan, so Hermes loading remains unverified. [Hermes documentation](https://hermes-agent.nousresearch.com/docs/)
@@ -300,7 +309,7 @@ Install the skill directory at `~/.agents/skills/odoo-testcontainers` for global
 
 ## Odoo 13–20 version selection
 
-Use `--odoo-version` with a major version from 13 through 20. Odoo 13 defaults to PostgreSQL 10; versions 14–20 default to PostgreSQL 15. Override with `--postgres-version` (10–18) when appropriate for your installation. The selected PostgreSQL image must already be local. Install and upgrade require the matching local `odoo:<version>.0` image unless a Dockerfile is supplied. Unit and integration share one default Dockerfile for each version under `dockerfiles/<version>/`; native browser mode has its own Dockerfile. Remote Selenium uses the shared Odoo image. Their availability does not establish end-to-end support: runtime verification remains specific to the combinations actually exercised. Odoo 14–20 and unverified version/mode combinations remain experimental; select compatible addon dependencies and test each target combination. Existing result and trust limitations continue to apply.
+Use `--odoo-version` with a major version from 13 through 20. PostgreSQL defaults to two major versions below Odoo. Override with `--postgres-version` (10–18) when appropriate for your installation. The selected PostgreSQL image must already be local. Install and upgrade require the matching local `odoo:<version>.0` image unless a Dockerfile is supplied. Unit and integration share one default Dockerfile for each version under `dockerfiles/<version>/`; native browser mode has its own Dockerfile. Remote Selenium uses the shared Odoo image. Their availability does not establish end-to-end support: runtime verification remains specific to the combinations actually exercised. Odoo 14–20 and unverified version/mode combinations remain experimental; select compatible addon dependencies and test each target combination. Existing result and trust limitations continue to apply.
 
 Example: `sh ~/.agents/skills/odoo-testcontainers/scripts/run_test.sh --repo . --module amr_approval --mode integration --odoo-version 16 --postgres-version 15`
 
@@ -308,6 +317,6 @@ Set `testing.ryuk_disabled: true` when Ryuk cannot mount the rootless Docker soc
 
 The runner requests a 512 MiB memory limit for each PostgreSQL, Odoo, unit-test, and Selenium/test container it creates. This is per container, not a total session limit; concurrent containers can collectively use more. Enforcement depends on the Docker daemon and cgroup delegation, especially in rootless mode. The Testcontainers Ryuk helper is managed separately. The doctor retains its 1 GiB available-memory check.
 
-If `.odoo-testcontainers.yaml` is missing and `--config` was not specified, the runner and doctor print a warning to stderr. In an interactive terminal they offer to create it with the versions selected on the command line, or the defaults (Odoo 13 and PostgreSQL 10). Accept with `y` or `yes`; creation never overwrites an existing file. In noninteractive runs, no prompt or file creation occurs and stdout remains JSON. Use `--odoo-version` and `--postgres-version` to choose versions before accepting the offer.
+If `.odoo-testcontainers.yaml` is missing and `--config` was not specified, the runner and doctor print a warning to stderr. In an interactive terminal they offer to create it with the versions selected on the command line, or the defaults (Odoo 13 and PostgreSQL 11). Accept with `y` or `yes`; creation never overwrites an existing file. In noninteractive runs, no prompt or file creation occurs and stdout remains JSON. Use `--odoo-version` and `--postgres-version` to choose versions before accepting the offer.
 
 Project option `testing.check_cleanup: false` makes cleanup status advisory: the runner still attempts direct cleanup on normal exit, ignores Ryuk startup failure, omits cleanup status from the test summary, and does not mark synthetic JUnit as failed solely for cleanup. Tests and setup errors still affect the result.

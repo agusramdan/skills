@@ -2,7 +2,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -34,7 +33,7 @@ class TestOrigins(TransactionCase):
         self.assertTrue(odoo.addons.base.__file__.startswith('/usr/lib/python3/dist-packages/odoo/addons/base/'))
         self.assertTrue(os.path.isfile('/usr/lib/python3/dist-packages/odoo/addons/sale/__manifest__.py'))
 ''')
-            cmd = [sys.executable, str(SKILL / 'scripts/run_test.py'), '--repo', str(root), '--odoo-version', '13', '--module', 'tc_origin', '--mode', 'integration', '--timeout', '240', '--trust-addons']
+            cmd = ['sh', str(SKILL / 'scripts/run_test.sh'), '--repo', str(root), '--odoo-version', '13', '--module', 'tc_origin', '--mode', 'integration', '--timeout', '240', '--trust-addons']
             run = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertTrue(run.stdout.strip(), run.stderr)
             result = json.loads(run.stdout.strip().splitlines()[-1])
@@ -65,7 +64,7 @@ class TestOrigins(TransactionCase):
         self.assertTrue(odoo.addons.sale.__file__.startswith('/usr/lib/python3/dist-packages/odoo/addons/sale/'))
         self.assertTrue(odoo.addons.base.__file__.startswith('/usr/lib/python3/dist-packages/odoo/addons/base/'))
 ''')
-            cmd = [sys.executable, str(SKILL / 'scripts/run_test.py'), '--repo', str(root), '--odoo-version', '13', '--module', 'tc_origin', '--mode', 'integration', '--timeout', '240', '--trust-addons']
+            cmd = ['sh', str(SKILL / 'scripts/run_test.sh'), '--repo', str(root), '--odoo-version', '13', '--module', 'tc_origin', '--mode', 'integration', '--timeout', '240', '--trust-addons']
             run = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertTrue(run.stdout.strip(), run.stderr)
             result = json.loads(run.stdout.strip().splitlines()[-1])
@@ -83,7 +82,7 @@ class TestOrigins(TransactionCase):
                 addon.mkdir()
                 (addon / '__init__.py').write_text('')
                 (addon / '__manifest__.py').write_text(repr({'name': name, 'version': '13.0.1.0.0', 'depends': deps, 'installable': True}))
-            cmd = [sys.executable, str(SKILL / 'scripts/run_test.py'), '--repo', str(root), '--odoo-version', '13', '--module', 'tc_target', '--mode', 'install', '--timeout', '240', '--trust-addons']
+            cmd = ['sh', str(SKILL / 'scripts/run_test.sh'), '--repo', str(root), '--odoo-version', '13', '--module', 'tc_target', '--mode', 'install', '--timeout', '240', '--trust-addons']
             run = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             self.assertTrue(run.stdout.strip(), run.stderr)
             result = json.loads(run.stdout.strip().splitlines()[-1])

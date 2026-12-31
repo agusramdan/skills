@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -34,7 +33,7 @@ class UpgradeIntegration(unittest.TestCase):
             migration.parent.mkdir(parents=True)
             migration.write_text("def migrate(cr, version):\n    cr.execute(\"UPDATE ir_config_parameter SET value = 'migrated' WHERE key = 'tc_baseline_marker'\")\n")
             (target / 'tests/test_demo.py').write_text("from odoo.tests.common import TransactionCase\nclass TestUpgrade(TransactionCase):\n    def test_baseline_marker(self):\n        self.assertEqual(self.env['ir.config_parameter'].sudo().get_param('tc_baseline_marker'), 'migrated')\n")
-            cmd = [sys.executable, str(SKILL / 'scripts/run_test.py'), '--repo', str(target.parent), '--odoo-version', '13', '--module', 'demo_tc', '--mode', 'upgrade', '--baseline-dir', str(baseline), '--timeout', '240', '--trust-addons']
+            cmd = ['sh', str(SKILL / 'scripts/run_test.sh'), '--repo', str(target.parent), '--odoo-version', '13', '--module', 'demo_tc', '--mode', 'upgrade', '--baseline-dir', str(baseline), '--timeout', '240', '--trust-addons']
             default_run = subprocess.run(cmd[:-1], capture_output=True, text=True, timeout=300)
             default_summary = json.loads(default_run.stdout.strip().splitlines()[-1])
             self.assertEqual(default_run.returncode, 1, default_summary)

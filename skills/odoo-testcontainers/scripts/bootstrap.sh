@@ -2,7 +2,7 @@
 set -eu
 skill_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 docker_bin=${DOCKER:-docker}
-runner_image=${ODOO_TESTCONTAINERS_RUNNER_IMAGE:-odoo-testcontainers/runner:0.1.0}
+runner_image=${ODOO_TESTCONTAINERS_RUNNER_IMAGE:-odoo-testcontainers/runner:0.2.1}
 
 if ! command -v "$docker_bin" >/dev/null 2>&1; then
     printf '%s\n' 'Docker CLI is required to build the odoo-testcontainers runner image.' >&2
