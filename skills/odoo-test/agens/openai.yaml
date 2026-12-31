@@ -1,0 +1,3 @@
+interface:
+  display_name: "Odoo Test"
+  short_description: "Run Odoo integration tests with native Docker."
