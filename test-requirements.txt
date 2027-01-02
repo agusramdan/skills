@@ -1,0 +1,2 @@
+odoo-addon-payroll @ git+https://github.com/OCA/payroll@refs/pull/325/head#subdirectory=payroll
+odoo-addon-payroll_account @ git+https://github.com/OCA/payroll@refs/pull/319/head#subdirectory=payroll_account
